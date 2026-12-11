@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- PhotoMol – Platzhalter-Symbol: Licht (Sonne) auf dunklem Grund -->
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="#17324d"/>
+  <g stroke="#f6b73c" stroke-width="30" stroke-linecap="round">
+    <line x1="256" y1="70" x2="256" y2="130"/><line x1="256" y1="382" x2="256" y2="442"/>
+    <line x1="70" y1="256" x2="130" y2="256"/><line x1="382" y1="256" x2="442" y2="256"/>
+    <line x1="124" y1="124" x2="167" y2="167"/><line x1="345" y1="345" x2="388" y2="388"/>
+    <line x1="388" y1="124" x2="345" y2="167"/><line x1="167" y1="345" x2="124" y2="388"/>
+  </g>
+  <circle cx="256" cy="256" r="92" fill="#f6b73c"/>
+</svg>
