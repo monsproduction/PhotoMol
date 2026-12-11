@@ -38,7 +38,11 @@ function createWindow() {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
-    e.preventDefault() // auch keine hineingezogenen Dateien öffnen (würde die App ersetzen); Seitenwechsel laufen über #
+    // Neu laden der App selbst erlauben (z. B. nach der Ordnerwahl); alles andere sperren – auch hineingezogene
+    // Dateien, die sonst die App ersetzen würden. Seitenwechsel innerhalb der App laufen über #.
+    const page = (u) => String(u).split('#')[0]
+    if (page(url) === page(win.webContents.getURL())) return
+    e.preventDefault()
   })
   const dev = process.env.PHOTOMOL_DEV_URL
   if (dev && !app.isPackaged) void win.loadURL(dev)

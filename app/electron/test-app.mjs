@@ -3,7 +3,7 @@
 // Prüft: erster Start (Ordner wählen), Speichern als Dateien, Änderung vom „anderen Gerät“, Konflikt + Lösung,
 // beschädigte Datei, Konfliktkopie, anderes Gerät offen, Export (Download), Chemotion-Upload gegen nachgebauten Server.
 // Fasst weder den echten Datenordner noch einen echten Server an.
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -99,9 +99,23 @@ app.whenReady().then(async () => {
     if (firstStart) {
       ok('erster Start: Datenordner wählen', await waitFor(async () => (await text()).includes('Wo sollen die Daten liegen?')))
       await shot('0-erster-start')
+      // Ordnerdialog ersetzen (der echte Systemdialog lässt sich nicht fernsteuern) und wählen
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [root] })
+      await click('Datenordner wählen …')
+      ok('nach der Ordnerwahl öffnet sich die App', await waitFor(async () => (await text()).includes('Noch keine Experimente')), (await text()).slice(0, 200))
+      ok('Ordner gespeichert', JSON.parse(fs.readFileSync(path.join(tmp, 'userdata', 'config.json'), 'utf8')).dataDir === root)
       return
     }
     ok('App startet mit leerem Datenordner', await waitFor(async () => (await text()).includes('Experimente')))
+    // fremde Datei (wie beim Hineinziehen) darf die App nicht ersetzen; Neu laden der App selbst muss gehen
+    const appUrl = win.webContents.getURL()
+    const other = path.join(tmp, 'fremd.txt')
+    fs.writeFileSync(other, 'fremde Datei')
+    await js(`location.href = ${JSON.stringify('file://' + other)}; true`)
+    await sleep(800)
+    ok('fremde Datei ersetzt die App nicht', win.webContents.getURL() === appUrl && (await text()).includes('Experimente'), win.webContents.getURL())
+    await js('window.__vorReload = 1; location.reload(); true')
+    ok('Neu laden der App funktioniert', await waitFor(async () => (await js('window.__vorReload === undefined')) && (await text()).includes('Experimente')))
 
     // --- Demo laden → Dateien ---
     await go('#/einstellungen/daten')
