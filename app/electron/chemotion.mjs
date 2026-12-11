@@ -258,7 +258,20 @@ export function logout() {
 
 /** Eigene Collections (ohne die mit mir geteilten), flach mit Pfad und Freigabe-Hinweis */
 export async function collections() {
-  const r = await authed('GET', '/api/v1/collections/roots')
+  // Chemotion v4: GET /collections → { own: [...], shared_with_me: [...] } (flache Liste, Eltern über „ancestry“)
+  // Chemotion v3: GET /collections/roots → Baum mit children. In v4 gibt es /roots nicht mehr („id is invalid“).
+  let v4 = null
+  try {
+    v4 = await authed('GET', '/api/v1/collections')
+  } catch (e) {
+    if (!(e instanceof ChemotionError) || ![400, 404, 405, 422].includes(e.status)) throw e
+  }
+  const out = Array.isArray(v4?.own) ? collectionsV4(v4) : collectionsV3(await authed('GET', '/api/v1/collections/roots'))
+  cachedCollections = out
+  return out
+}
+
+function collectionsV3(r) {
   const roots = Array.isArray(r) ? r : Array.isArray(r?.collections) ? r.collections : []
   const out = []
   const walk = (nodes, prefix, depth) => {
@@ -272,7 +285,44 @@ export async function collections() {
     }
   }
   walk(roots, '', 0)
-  cachedCollections = out
+  return out
+}
+
+/** v4: flache Listen in Baum-Reihenfolge bringen; Pfad aus den Namen der Eltern */
+function collectionsV4(r) {
+  const out = []
+  const tree = (list, prefix, mark) => {
+    const nodes = (Array.isArray(list) ? list : []).filter((n) => n && typeof n.id === 'number').slice(0, 2000)
+    const byId = new Map(nodes.map((n) => [n.id, n]))
+    const parentOf = (n) => {
+      const ids = String(n.ancestry ?? '').split('/').filter(Boolean).map(Number)
+      const p = ids[ids.length - 1]
+      return byId.has(p) ? p : null
+    }
+    const kids = new Map()
+    for (const n of nodes) {
+      const p = parentOf(n)
+      if (!kids.has(p)) kids.set(p, [])
+      kids.get(p).push(n)
+    }
+    const order = (a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || String(a.label ?? '').localeCompare(String(b.label ?? ''))
+    const walk = (parent, path, depth) => {
+      if (depth > 10) return
+      for (const n of (kids.get(parent) ?? []).sort(order)) {
+        const label = String(n.label ?? '').slice(0, 200)
+        const full = path ? `${path} / ${label}` : label
+        if (!n.is_locked) out.push({ id: n.id, label, path: full, ...mark(n) })
+        walk(n.id, full, depth + 1)
+      }
+    }
+    walk(null, prefix, 0)
+  }
+  // eigene Collections; „shared“ = von dir mit anderen geteilt
+  tree(r.own, '', (n) => ({ shared: !!n.shared, sharedWith: [] }))
+  // mit dir geteilte Collections (ob du dort anlegen darfst, prüft der Server)
+  const shared = (Array.isArray(r.shared_with_me) ? r.shared_with_me : []).filter((n) => n && typeof n.id === 'number')
+  const owners = [...new Set(shared.map((n) => String(n.owner_name ?? n.owner ?? 'Geteilt').slice(0, 100)))]
+  for (const o of owners) tree(shared.filter((n) => String(n.owner_name ?? n.owner ?? 'Geteilt').slice(0, 100) === o), `Geteilt von ${o}`, () => ({ shared: true, sharedWith: [o] }))
   return out
 }
 

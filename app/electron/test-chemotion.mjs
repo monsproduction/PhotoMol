@@ -22,7 +22,7 @@ const ok = (name, cond, info) => {
 // ---------- nachgebauter Server ----------
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 const jwt = () => `${b64({ alg: 'HS256' })}.${b64({ user_id: 1, exp: Math.floor(Date.now() / 1000) + 86400 })}.sig`
-const mock = { tokens: new Set(), images: [], plans: [], errors: [] }
+const mock = { tokens: new Set(), images: [], plans: [], errors: [], v4: false }
 const PNG_SIG = [0x89, 0x50, 0x4e, 0x47]
 
 const server = http.createServer(async (req, res) => {
@@ -45,6 +45,19 @@ const server = http.createServer(async (req, res) => {
   }
   if (!authed()) return send(401, { error: '401 Unauthorized' })
   if (req.url === '/api/v1/users/current') return send(200, { user: { first_name: 'Test', last_name: 'Nutzer' } })
+  // Chemotion v4: flache Liste; /collections/roots gibt es nicht mehr („roots“ wird als id gelesen)
+  if (mock.v4 && req.url === '/api/v1/collections/roots') return send(400, { error: 'id is invalid' })
+  if (mock.v4 && req.url === '/api/v1/collections')
+    return send(200, {
+      own: [
+        { id: 1, ancestry: '/', position: 0, label: 'All', is_locked: true, shared: false },
+        { id: 12, ancestry: '/', position: 2, label: 'Zweite', is_locked: false, shared: true },
+        { id: 7, ancestry: '/', position: 1, label: 'PhotoMol', is_locked: false, shared: false },
+        { id: 9, ancestry: '/7/', position: 0, label: 'Tests', is_locked: false, shared: false },
+        { id: 10, ancestry: '/7/9/', position: 0, label: 'Tief', is_locked: false, shared: false },
+      ],
+      shared_with_me: [{ id: 30, ancestry: '/99/', position: 0, label: 'AG-Projekt', is_locked: false, owner_name: 'Chefin Prof' }],
+    })
   if (req.url === '/api/v1/collections/roots')
     return send(200, { collections: [{ id: 7, label: 'PhotoMol', children: [] }, { id: 8, label: 'Gruppe', is_shared: true, shared_names: ['AG'], children: [] }] })
   if (req.url === '/api/v1/research_plans/image' && req.method === 'POST') {
@@ -111,7 +124,17 @@ asked.length = 0
 await C.login(url, 'at', 'geheim', false)
 ok('bekannter Server: keine erneute Rückfrage', asked.length === 0)
 const cols = await C.collections()
-ok('Collections inkl. Freigabe', cols.length === 2 && cols[1].shared && cols[1].sharedWith[0] === 'AG', cols)
+ok('Collections inkl. Freigabe (v3)', cols.length === 2 && cols[1].shared && cols[1].sharedWith[0] === 'AG', cols)
+mock.v4 = true
+const cols4 = await C.collections()
+ok(
+  'Collections Chemotion v4: Baum-Reihenfolge, Pfade, gesperrte weg, geteilte markiert',
+  JSON.stringify(cols4.map((c) => [c.id, c.path, c.shared])) ===
+    JSON.stringify([[7, 'PhotoMol', false], [9, 'PhotoMol / Tests', false], [10, 'PhotoMol / Tests / Tief', false], [12, 'Zweite', true], [30, 'Geteilt von Chefin Prof / AG-Projekt', true]]),
+  cols4,
+)
+mock.v4 = false
+await C.collections()
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
 const payload = {
