@@ -3,6 +3,12 @@
 Browser-Prototyp zum Testen des Workflows: Planung → Einwaage → Glovebox → Messdaten → Auswertung → Publikation → Chemotion.
 Alles wird lokal berechnet, keine KI, nichts wird gesendet. Daten liegen im Browser (localStorage), Sicherung über „Exportieren“.
 
+## Download
+Windows-Testversion: [Releases](https://github.com/monsproduction/PhotoMol/releases) → `PhotoMol-Test-Setup-<version>.exe` (nicht signiert, Checkliste: `WINDOWS-TEST-v1.md`).
+
+Hinweis: Echte Messdaten, Python-Skripte und Referenzwerte (`Real-Data/`, `Python/`, `app/scripts/reference-values.local.json`)
+sind nicht im Repo; die zugehörigen Tests werden ohne sie übersprungen.
+
 ## Starten
 Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten Start werden die Pakete installiert.
 
