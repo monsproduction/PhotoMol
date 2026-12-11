@@ -1,0 +1,17 @@
+# System / Werkzeuge
+.DS_Store
+.claude/
+node_modules/
+
+# Build-Ergebnisse (Installer kommen in die GitHub-Releases)
+app/dist/
+app/release/
+app/tsconfig.tsbuildinfo
+
+# Private Messdaten und Auswertungen – nicht öffentlich
+Real-Data/
+Python/
+*.xlsx
+/*.csv
+/*.png
+*.local.json

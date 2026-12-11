@@ -1,0 +1,64 @@
+{
+  "name": "photomol",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "test": "node --experimental-strip-types scripts/test-calc.ts",
+    "demo-files": "node --experimental-strip-types scripts/make-demo-files.ts",
+    "app": "npm run build && electron .",
+    "app:test": "npm run build && electron electron/test-storage.mjs && electron electron/test-chemotion.mjs && electron electron/test-app.mjs",
+    "app:build:win": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
+    "@vitejs/plugin-react": "^6.1.1",
+    "electron": "44.9.3",
+    "electron-builder": "26.15.3",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "typescript": "~6.0.2",
+    "vite": "^8.3.0"
+  },
+  "main": "electron/main.mjs",
+  "description": "PhotoMol – Planung und Auswertung photokatalytischer NAD+-Reduktion",
+  "author": "PhotoMol",
+  "build": {
+    "appId": "de.photomol.app",
+    "productName": "PhotoMol",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/main.mjs",
+      "electron/preload.cjs",
+      "electron/storage.mjs",
+      "electron/chemotion.mjs",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "artifactName": "PhotoMol-Test-Setup-${version}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "PhotoMol"
+    }
+  }
+}
