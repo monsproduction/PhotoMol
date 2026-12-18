@@ -3,6 +3,8 @@ import { getSaveError, useApp } from './store.ts'
 import { fullName } from './model/util.ts'
 import { ExperimentList } from './ui/ExperimentList.tsx'
 import { ExperimentView, STEPS, type StepId } from './ui/ExperimentView.tsx'
+import { CvView } from './ui/cv/CvView.tsx'
+import { isCv } from './model/types.ts'
 import { ComparePage } from './ui/Compare.tsx'
 import { SettingsPage } from './ui/Settings.tsx'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
@@ -10,14 +12,12 @@ import { LoadProblemBanner } from './ui/LoadProblemBanner.tsx'
 import { DesktopBanner } from './ui/DesktopBanner.tsx'
 import { isDesktop } from './desktopStore.ts'
 
-export type Route = { page: 'list' } | { page: 'exp'; id: string; step: StepId } | { page: 'compare'; id?: string } | { page: 'settings'; tab?: string }
+/** step: Schritt der Experimentseite (Photokatalyse: StepId, CV: siehe CvView); leer = erster Schritt */
+export type Route = { page: 'list' } | { page: 'exp'; id: string; step: string } | { page: 'compare'; id?: string } | { page: 'settings'; tab?: string }
 
 function parseHash(): Route {
   const h = location.hash.replace(/^#\/?/, '').split('/')
-  if (h[0] === 'exp' && h[1]) {
-    const step = (STEPS.find((s) => s.id === h[2])?.id ?? 'frage') as StepId
-    return { page: 'exp', id: h[1], step }
-  }
+  if (h[0] === 'exp' && h[1]) return { page: 'exp', id: h[1], step: h[2] ?? '' }
   if (h[0] === 'vergleich') return { page: 'compare', id: h[1] || undefined }
   if (h[0] === 'einstellungen') return { page: 'settings', tab: h[1] || undefined }
   return { page: 'list' }
@@ -67,7 +67,8 @@ export function App() {
         </button>
         {recent.length > 0 && <div className="sub">Zuletzt</div>}
         {recent.map((e) => (
-          <button key={e.id} className={`exp-link ${exp?.id === e.id ? 'active' : ''}`} title={fullName(e)} onClick={() => go({ page: 'exp', id: e.id, step: 'frage' })}>
+          <button key={e.id} className={`exp-link ${exp?.id === e.id ? 'active' : ''}`} title={fullName(e)} onClick={() => go({ page: 'exp', id: e.id, step: '' })}>
+            {isCv(e) && <span className="kind-tag">CV</span>}
             {fullName(e)}
           </button>
         ))}
@@ -84,7 +85,14 @@ export function App() {
         {/* key: beim Seitenwechsel startet das Auffangnetz neu */}
         <ErrorBoundary key={routeHash(route)}>
           {route.page === 'list' && <ExperimentList />}
-          {route.page === 'exp' && (exp ? <ExperimentView exp={exp} step={route.step} /> : <div className="empty">Experiment nicht gefunden.</div>)}
+          {route.page === 'exp' &&
+            (!exp ? (
+              <div className="empty">Experiment nicht gefunden.</div>
+            ) : isCv(exp) ? (
+              <CvView exp={exp} step={route.step} />
+            ) : (
+              <ExperimentView exp={exp} step={(STEPS.find((s) => s.id === route.step)?.id ?? 'frage') as StepId} />
+            ))}
           {route.page === 'compare' && <ComparePage id={route.id} />}
           {route.page === 'settings' && <SettingsPage tab={route.tab} />}
         </ErrorBoundary>

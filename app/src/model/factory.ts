@@ -1,5 +1,5 @@
 // Standardwerte, neue Experimente, neue Versionen.
-import type { AppState, Calibration, Cuvette, Experiment, PublicationMeta, Settings } from './types.ts'
+import type { AnyExperiment, AppState, Calibration, Cuvette, CvExperiment, CvFigure, Experiment, PublicationMeta, Settings } from './types.ts'
 import { uid } from './util.ts'
 
 /** Aktuelle Kalibrierung (vom Nutzer bestätigt am 11.12.2026): c(NADH) / µM = 0.0001·I² + 0.0427·I */
@@ -93,8 +93,52 @@ export function newExperiment(s: Settings, name = 'Neues-Experiment'): Experimen
   }
 }
 
+export function newCvExperiment(s: Settings, name = 'Neue-CV'): CvExperiment {
+  const now = new Date().toISOString()
+  return {
+    kind: 'cv',
+    id: uid(),
+    prefix: s.defaults.prefix,
+    name,
+    version: 1,
+    created: now,
+    updated: now,
+    question: '',
+    notes: '',
+    results: '',
+    params: { solvent: 'MeCN', electrolyte: 'TBAPF6', electrolyteConcM: 0.1, electrolyteMw: 387.43, compound: '', compoundConcMM: 1, scanRate: 100, setup: '' },
+    measurements: [],
+    peaks: [],
+    ferrocene: {},
+    figures: [],
+  }
+}
+
+export function newCvFigure(title = 'Abbildung'): CvFigure {
+  return { id: uid(), title, traces: [], layout: 'overlay', yMode: 'scalebar', unit: 'µA', scaleBarPos: 'left', markers: [], arrow: true, legend: 'tc', decimalComma: false, invert: false }
+}
+
+/** Neue CV-Version: Angaben bleiben, Einwaagen, Messdaten, Peaks und Abbildungen werden geleert. */
+export function newCvVersion(exp: CvExperiment, all: AnyExperiment[]): CvExperiment {
+  const copy: CvExperiment = structuredClone(exp)
+  const same = all.filter((e) => e.prefix === exp.prefix && e.name === exp.name)
+  copy.id = uid()
+  copy.version = Math.max(...same.map((e) => e.version), exp.version) + 1
+  copy.created = copy.updated = new Date().toISOString()
+  copy.notes = ''
+  copy.results = ''
+  delete copy.params.electrolyteMassMg
+  delete copy.params.compoundMassMg
+  copy.measurements = []
+  copy.peaks = []
+  copy.ferrocene = {}
+  copy.figures = []
+  delete copy.acceptedFileNames
+  return copy
+}
+
 /** Neue Version: Plan wird übernommen, Einwaagen, Haken, Messdaten und Ergebnisse werden geleert. */
-export function newVersion(exp: Experiment, all: Experiment[], s: Settings): Experiment {
+export function newVersion(exp: Experiment, all: AnyExperiment[], s: Settings): Experiment {
   const copy: Experiment = structuredClone(exp)
   const same = all.filter((e) => e.prefix === exp.prefix && e.name === exp.name)
   copy.id = uid()

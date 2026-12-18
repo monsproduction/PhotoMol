@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { Comparison, Experiment } from '../model/types.ts'
+import { isPhoto, type Comparison, type Experiment } from '../model/types.ts'
 import { computePlan } from '../model/calc.ts'
 import { evaluateAll, type CuvetteEval, type GroupEval } from '../model/evaluate.ts'
 import { fullName, uid } from '../model/util.ts'
@@ -56,10 +56,11 @@ export function ComparePage({ id }: { id?: string }) {
 function CompareEditor({ cmp }: { cmp: Comparison }) {
   const app = useApp()
   const setC = (fn: (c: Comparison) => void) => update((s) => fn(s.comparisons.find((c) => c.id === cmp.id)!))
-  const exps = [...app.experiments].sort((a, b) => fullName(a).localeCompare(fullName(b)))
+  const photo = app.experiments.filter(isPhoto)
+  const exps = [...photo].sort((a, b) => fullName(a).localeCompare(fullName(b)))
   const evals = useMemo(() => {
     const m = new Map<string, ReturnType<typeof evaluateAll>>()
-    for (const e of app.experiments) if (e.spectra.length && cmp.series.some((s) => s.expId === e.id)) m.set(e.id, evaluateAll(e, computePlan(e, app.settings.pipettes), app.settings.sdSample, app.settings.concBasis))
+    for (const e of photo) if (e.spectra.length && cmp.series.some((s) => s.expId === e.id)) m.set(e.id, evaluateAll(e, computePlan(e, app.settings.pipettes), app.settings.sdSample, app.settings.concBasis))
     return m
   }, [app.experiments, app.settings, cmp.series])
 
@@ -138,7 +139,7 @@ function CompareEditor({ cmp }: { cmp: Comparison }) {
           </thead>
           <tbody>
             {cmp.series.map((s, i) => {
-              const e = app.experiments.find((x) => x.id === s.expId)
+              const e = photo.find((x) => x.id === s.expId)
               const ok = !!resolve(s.expId, s.key)
               return (
                 <tr key={i}>
@@ -147,7 +148,7 @@ function CompareEditor({ cmp }: { cmp: Comparison }) {
                       value={s.expId}
                       onChange={(ev) =>
                         setC((c) => {
-                          const ne = app.experiments.find((x) => x.id === ev.target.value)
+                          const ne = photo.find((x) => x.id === ev.target.value)
                           c.series[i].expId = ev.target.value
                           c.series[i].key = ne ? (options(ne)[0]?.key ?? '') : ''
                         })

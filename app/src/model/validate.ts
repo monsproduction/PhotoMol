@@ -3,9 +3,14 @@
 // wird das Experiment abgelehnt – mit einer Liste, was nicht stimmt.
 
 import type {
+  AnyExperiment,
   AppState,
   Calibration,
   Comparison,
+  CvExperiment,
+  CvFigure,
+  CvMarker,
+  CvTrace,
   Experiment,
   FigureStyle,
   Pipette,
@@ -374,6 +379,125 @@ export function checkExperiment(
   return { exp, errors: [] }
 }
 
+const optNumField = (o: Obj, k: string) => {
+  if (o[k] === null || (o[k] !== undefined && !isNum(o[k]))) delete o[k]
+}
+
+/** CV-Abbildung: nur bekannte Felder mit passendem Typ (Farben geprüft, damit kein Code ins SVG gelangt) */
+export function cleanCvFigure(v: unknown): CvFigure | null {
+  if (!isObj(v) || !isStr(v.id) || !v.id) return null
+  const traces: CvTrace[] = []
+  for (const t of Array.isArray(v.traces) ? v.traces : []) {
+    if (!isObj(t) || !isStr(t.measId) || !isNum(t.scan)) continue
+    const o: CvTrace = { measId: t.measId, scan: t.scan }
+    if (isStr(t.expId) && t.expId) o.expId = t.expId
+    if (isStr(t.name)) o.name = t.name
+    if (isStr(t.color) && SAFE_COLOR.test(t.color)) o.color = t.color
+    if (isNum(t.width) && t.width > 0 && t.width <= 30) o.width = t.width
+    if (t.hidden === true) o.hidden = true
+    traces.push(o)
+  }
+  const markers: CvMarker[] = []
+  for (const m of Array.isArray(v.markers) ? v.markers : [])
+    if (isObj(m) && isNum(m.E)) markers.push(isStr(m.text) && m.text ? { E: m.E, text: m.text } : { E: m.E })
+  const f: CvFigure = {
+    id: v.id,
+    title: isStr(v.title) ? v.title : 'Abbildung',
+    traces,
+    layout: v.layout === 'stacked' ? 'stacked' : 'overlay',
+    yMode: v.yMode === 'axis' ? 'axis' : 'scalebar',
+    unit: v.unit === 'nA' || v.unit === 'mA' ? v.unit : 'µA',
+    scaleBarPos: v.scaleBarPos === 'right' ? 'right' : 'left',
+    markers,
+    arrow: v.arrow !== false,
+    legend: (['tl', 'tc', 'tr', 'bl', 'br', 'free', 'none'].includes(v.legend as string) ? v.legend : 'tc') as CvFigure['legend'],
+    decimalComma: v.decimalComma === true,
+    invert: v.invert === true,
+  }
+  if (v.ownScale === true) f.ownScale = true
+  if (isStr(v.xLabel)) f.xLabel = v.xLabel
+  for (const k of ['scaleBar', 'xMin', 'xMax', 'xStep', 'legendX', 'legendY', 'fontTicks', 'fontLabels', 'fontLegend', 'lineWidth', 'axisWidth', 'height'] as const)
+    if (isNum(v[k])) (f as unknown as Obj)[k] = v[k]
+  return f
+}
+
+/** Prüft ein CV-Experiment; Messdaten müssen vollständig und zahlig sein, Peaks auf vorhandene Punkte zeigen. */
+export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: string[] } {
+  const c = new Check()
+  if (!isObj(raw)) return { errors: ['Experiment: kein Objekt'] }
+  const e = structuredClone(raw) as Obj
+  const P = 'CV-Experiment'
+  c.str(e, 'id', P, true)
+  c.str(e, 'prefix', P)
+  c.str(e, 'name', P, true)
+  c.num(e, 'version', P)
+  const now = new Date().toISOString()
+  if (!isStr(e.created)) e.created = now
+  if (!isStr(e.updated)) e.updated = e.created
+  for (const k of ['question', 'notes', 'results']) if (!isStr(e[k])) e[k] = ''
+
+  if (!isObj(e.params)) e.params = {}
+  const p = e.params as Obj
+  for (const k of ['solvent', 'electrolyte', 'compound', 'setup']) if (!isStr(p[k])) p[k] = ''
+  for (const k of ['electrolyteConcM', 'electrolyteMassMg', 'electrolyteMw', 'compoundConcMM', 'compoundMassMg', 'compoundMw', 'volumeMl', 'scanRate', 'stepMV']) optNumField(p, k)
+
+  const meas = c.arr(e, 'measurements', P) ?? []
+  meas.forEach((m, i) => {
+    const pm = `${P}.measurements[${i}]`
+    if (!isObj(m)) return c.err(pm, 'kein Objekt')
+    c.str(m, 'id', pm, true)
+    if (!isStr(m.file)) m.file = ''
+    if (!isStr(m.label)) m.label = isStr(m.file) ? m.file : ''
+    if (!isStr(m.note)) m.note = ''
+    optNumField(m, 'detectedScanRate')
+    optNumField(m, 'detectedStepMV')
+    ;(c.arr(m, 'scans', pm) ?? []).forEach((s, j) => {
+      const ps = `${pm}.scans[${j}]`
+      if (!isObj(s)) return c.err(ps, 'kein Objekt')
+      c.num(s, 'no', ps)
+      const E = c.arr(s, 'E', ps)
+      const I = c.arr(s, 'I', ps)
+      if (E && I) {
+        if (E.length !== I.length) c.err(ps, `E und I unterschiedlich lang (${E.length} / ${I.length})`)
+        else if (!E.every(isNum) || !I.every(isNum)) c.err(ps, 'enthält Werte, die keine Zahlen sind')
+      }
+    })
+  })
+  const scanLen = (measId: unknown, scan: unknown): number => {
+    const m = meas.find((x) => isObj(x) && x.id === measId) as Obj | undefined
+    const s = Array.isArray(m?.scans) ? (m.scans as unknown[]).find((x) => isObj(x) && x.no === scan) : undefined
+    return isObj(s) && Array.isArray(s.E) ? s.E.length : -1
+  }
+
+  // Peaks auf nicht (mehr) vorhandene Datenpunkte werden still entfernt – sie lassen sich neu picken
+  e.peaks = (Array.isArray(e.peaks) ? e.peaks : []).filter(
+    (pk): pk is Obj =>
+      isObj(pk) && isStr(pk.id) && isStr(pk.measId) && isNum(pk.scan) && isNum(pk.idx) && (pk.kind === 'ox' || pk.kind === 'red') && isNum(pk.couple) && pk.idx >= 0 && pk.idx < scanLen(pk.measId, pk.scan),
+  )
+
+  const fc = isObj(e.ferrocene) ? e.ferrocene : {}
+  const f: Obj = {}
+  if (isStr(fc.measId)) f.measId = fc.measId
+  for (const k of ['scan', 'oxIdx', 'redIdx', 'manualV']) if (isNum(fc[k])) f[k] = fc[k]
+  if (fc.useManual === true) f.useManual = true
+  const len = scanLen(f.measId, f.scan)
+  for (const k of ['oxIdx', 'redIdx']) if (f[k] !== undefined && !((f[k] as number) >= 0 && (f[k] as number) < len)) delete f[k]
+  e.ferrocene = f
+
+  e.figures = (Array.isArray(e.figures) ? e.figures : []).map(cleanCvFigure).filter(Boolean)
+  if (e.acceptedFileNames !== undefined) e.acceptedFileNames = Array.isArray(e.acceptedFileNames) ? e.acceptedFileNames.filter(isStr) : undefined
+  e.kind = 'cv'
+  if (c.errors.length) return { errors: c.errors }
+  return { exp: e as unknown as CvExperiment, errors: [] }
+}
+
+/** Experiment beliebigen Typs prüfen */
+export function checkAnyExperiment(raw: unknown, settings: Settings = defaultSettings()): { exp?: AnyExperiment; errors: string[] } {
+  if (isObj(raw) && raw.kind === 'cv') return checkCvExperiment(raw)
+  if (isObj(raw) && raw.kind !== undefined && raw.kind !== 'photo') return { errors: [`Unbekannter Experimenttyp „${String(raw.kind).slice(0, 20)}“ (neuere PhotoMol-Version?)`] }
+  return checkExperiment(raw, settings)
+}
+
 export function checkComparison(raw: unknown): Comparison | null {
   if (!isObj(raw) || !isStr(raw.id) || !raw.id) return null
   const series = Array.isArray(raw.series)
@@ -488,10 +612,10 @@ export function checkState(raw: unknown): StateCheck {
   if (!isObj(raw)) throw new Error('Kein gültiger PhotoMol-Zustand.')
   const { settings, dropped } = checkSettings(raw.settings)
   let droppedOther = dropped
-  const experiments: Experiment[] = []
+  const experiments: AnyExperiment[] = []
   const broken: StateCheck['broken'] = []
   for (const r of Array.isArray(raw.experiments) ? raw.experiments : []) {
-    const { exp, errors } = checkExperiment(r, settings)
+    const { exp, errors } = checkAnyExperiment(r, settings)
     if (exp) experiments.push(exp)
     else broken.push({ name: expLabel(r), errors, raw: r })
   }

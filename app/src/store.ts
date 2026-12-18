@@ -1,6 +1,6 @@
 // Zustand der App. Im Prototyp: Browser-Speicher (localStorage). In der Desktop-App: ein Ordner pro Experiment.
 import { useSyncExternalStore } from 'react'
-import type { AppState, Experiment, Settings } from './model/types.ts'
+import { isCv, isPhoto, type AnyExperiment, type AppState, type CvExperiment, type Experiment, type Settings } from './model/types.ts'
 import { DEFAULT_CALIBRATION, defaultSettings, emptyState, OLD_PLACEHOLDER_CALIBRATION } from './model/factory.ts'
 import { checkState } from './model/validate.ts'
 
@@ -172,8 +172,17 @@ export function update(fn: (draft: AppState) => void) {
   scheduleSave()
 }
 
-/** Nur ein Experiment ändern (schneller: Spektren der anderen werden nicht kopiert) */
+/** Nur ein Photokatalyse-Experiment ändern (schneller: Spektren der anderen werden nicht kopiert) */
 export function updateExp(id: string, fn: (e: Experiment) => void) {
+  updateAny(id, (e) => isPhoto(e) && fn(e))
+}
+
+/** Nur ein CV-Experiment ändern */
+export function updateCv(id: string, fn: (e: CvExperiment) => void) {
+  updateAny(id, (e) => isCv(e) && fn(e))
+}
+
+function updateAny(id: string, fn: (e: AnyExperiment) => void) {
   const i = state.experiments.findIndex((e) => e.id === id)
   if (i < 0) return
   const e = structuredClone(state.experiments[i])

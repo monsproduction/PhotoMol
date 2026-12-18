@@ -164,7 +164,34 @@ export interface Spectrum {
   y: number[]
 }
 
+/** Experimenttypen. Photokatalyse hat kein Feld `kind` (ältere Dateien) oder `kind: 'photo'`. */
+export type ExpKind = 'photo' | 'cv'
+export const EXP_KINDS: { kind: ExpKind | 'uvvis' | 'fluo'; name: string; short: string; ready: boolean }[] = [
+  { kind: 'photo', name: 'Photokatalyse', short: 'Photokat.', ready: true },
+  { kind: 'cv', name: 'Cyclovoltammetrie (CV)', short: 'CV', ready: true },
+  { kind: 'uvvis', name: 'UV-Vis', short: 'UV-Vis', ready: false },
+  { kind: 'fluo', name: 'Fluoreszenz', short: 'Fluoreszenz', ready: false },
+]
+
+/** Gemeinsame Felder aller Experimenttypen (Bezeichnung, Ordnername, Versionen) */
+export interface ExpBase {
+  id: string
+  prefix: string
+  name: string
+  version: number
+  created: string
+  updated: string
+  question: string
+  notes: string
+  /** Ergebnisse/Beobachtungen nach der Messung */
+  results: string
+  /** Dateinamen-Stämme anderer Schreibweise, die der Nutzer für dieses Experiment akzeptiert hat */
+  acceptedFileNames?: string[]
+}
+
+/** Photokatalyse-Experiment */
 export interface Experiment {
+  kind?: 'photo'
   id: string
   prefix: string
   name: string
@@ -324,6 +351,144 @@ export interface Settings {
 
 export interface AppState {
   settings: Settings
-  experiments: Experiment[]
+  /** alle Experimente (Photokatalyse und CV gemischt; unterscheiden mit isCv/isPhoto) */
+  experiments: AnyExperiment[]
   comparisons: Comparison[]
 }
+
+// ---------- Cyclovoltammetrie ----------
+
+/** Angaben zum Ansatz. Einheiten fest: Leitsalz in M, Verbindung in mM, Massen in mg, Volumen in mL. */
+export interface CvParams {
+  solvent: string
+  /** Leitsalz, z. B. „TBAPF6“ */
+  electrolyte: string
+  electrolyteConcM?: number
+  electrolyteMassMg?: number
+  /** molare Masse Leitsalz / g/mol (nur für die Soll-Einwaage) */
+  electrolyteMw?: number
+  /** untersuchte Verbindung */
+  compound: string
+  compoundConcMM?: number
+  compoundMassMg?: number
+  compoundMw?: number
+  /** Volumen der Messlösung / mL (nur für die Soll-Einwaage) */
+  volumeMl?: number
+  /** Vorschubgeschwindigkeit / mV/s */
+  scanRate?: number
+  /** Schrittweite / mV */
+  stepMV?: number
+  /** Elektroden, Referenz, Gerät … (frei) */
+  setup: string
+}
+
+/** Ein Scan (Zyklus) einer Messung: Potential / V (wie vom Gerät gemessen) und Strom / A */
+export interface CvScan {
+  no: number
+  E: number[]
+  I: number[]
+}
+
+export interface CvMeasurement {
+  id: string
+  file: string
+  /** Anzeigename (z. B. „ox“, „red“, „mit Fc“) */
+  label: string
+  scans: CvScan[]
+  /** aus der Datei erkannt: Vorschub / mV/s und Schrittweite / mV */
+  detectedScanRate?: number
+  detectedStepMV?: number
+  note: string
+}
+
+/** gepickter Peak: Index des Datenpunkts im Scan */
+export interface CvPeak {
+  id: string
+  measId: string
+  scan: number
+  idx: number
+  /** ox = anodisch (Maximum), red = kathodisch (Minimum) */
+  kind: 'ox' | 'red'
+  /** Redoxpaar (1, 2, …); Peaks mit gleicher Nummer im selben Scan ergeben E½ */
+  couple: number
+}
+
+/** Ferrocen-Bezug: Peakpaar in einer Messung oder E½(Fc) von Hand (gemessene Skala, V) */
+export interface CvFerrocene {
+  measId?: string
+  scan?: number
+  oxIdx?: number
+  redIdx?: number
+  manualV?: number
+  useManual?: boolean
+}
+
+export type CvLegendPos = 'tl' | 'tc' | 'tr' | 'bl' | 'br' | 'free' | 'none'
+
+/** Kurve einer CV-Abbildung: Messung (auch aus einem anderen CV-Experiment) und Scan, mit Stil */
+export interface CvTrace {
+  /** leer = dieses Experiment */
+  expId?: string
+  measId: string
+  scan: number
+  name?: string
+  color?: string
+  width?: number
+  hidden?: boolean
+}
+
+export interface CvMarker {
+  /** Potential gegen Fc/Fc⁺ (bzw. gemessen, wenn kein Fc-Bezug) / V */
+  E: number
+  /** Beschriftung; leer = Wert */
+  text?: string
+}
+
+export interface CvFigure {
+  id: string
+  title: string
+  traces: CvTrace[]
+  /** übereinander (gestapelt) oder alle in einem Bild */
+  layout: 'overlay' | 'stacked'
+  /** gestapelt: jede Kurve auf gleiche Höhe skaliert, mit eigenem Maßstab */
+  ownScale?: boolean
+  /** Strom: Maßstabsbalken (wie Origin-Vorlage) oder y-Achse */
+  yMode: 'scalebar' | 'axis'
+  unit: 'nA' | 'µA' | 'mA'
+  /** Länge des Maßstabsbalkens in `unit`; leer = automatisch */
+  scaleBar?: number
+  scaleBarPos: 'left' | 'right'
+  xMin?: number
+  xMax?: number
+  xStep?: number
+  xLabel?: string
+  markers: CvMarker[]
+  /** Pfeil für die Scanrichtung am Startpunkt */
+  arrow: boolean
+  legend: CvLegendPos
+  legendX?: number
+  legendY?: number
+  decimalComma: boolean
+  /** Strom mit umgekehrtem Vorzeichen zeichnen (US-Konvention: kathodisch nach oben) */
+  invert: boolean
+  fontTicks?: number
+  fontLabels?: number
+  fontLegend?: number
+  lineWidth?: number
+  axisWidth?: number
+  /** Höhe / Diagramm-Einheiten (wie bei den anderen Abbildungen) */
+  height?: number
+}
+
+export interface CvExperiment extends ExpBase {
+  kind: 'cv'
+  params: CvParams
+  measurements: CvMeasurement[]
+  peaks: CvPeak[]
+  ferrocene: CvFerrocene
+  figures: CvFigure[]
+}
+
+export type AnyExperiment = Experiment | CvExperiment
+export const isCv = (e: AnyExperiment): e is CvExperiment => e.kind === 'cv'
+export const isPhoto = (e: AnyExperiment): e is Experiment => e.kind !== 'cv'

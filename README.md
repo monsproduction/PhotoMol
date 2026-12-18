@@ -16,6 +16,16 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
 1. Experimente → „Demo-Daten laden“ (Beispielstoffe, Pipetten, V6 gemessen, V7 geplant).
 2. V7 öffnen und die Schritte oben durchklicken.
 3. Messdaten: Dateien aus `Demo-Messdaten/` hineinziehen (oder „Demo: Messdaten simulieren“).
+4. CV: „AT-Demo-CV-V1“ (simulierte Daten) öffnen → Ferrocen picken → Peaks picken → Abbildungen.
+
+## Experimenttypen
+- **Photokatalyse** – wie bisher.
+- **Cyclovoltammetrie (CV)** – Angaben (Lösungsmittel, Leitsalz/Verbindung mit Konzentration, Soll- und Ist-Einwaage, Scan rate, Step),
+  Messdaten (Textexport des Potentiostaten, z. B. NOVA: Semikolon, Dezimalkomma, Spalte „Scan“), Ferrocen picken (E½, ΔEp),
+  Peaks picken (Klick in Peaknähe → Maximum/Minimum auf dem richtigen Ast, Paare → E½ vs. Fc/Fc⁺, Tabelle kopieren),
+  Abbildungen (Maßstabsbalken oder y-Achse, E½-Linien, Pfeil, gestapelter Vergleich auch mit anderen CV-Experimenten, SVG/PNG).
+  Eigene CV-Messdaten (`CV Messdaten/`) und Beispielabbildungen sind nicht im Repo.
+- UV-Vis und Fluoreszenz – folgen.
 
 ## Desktop-App (Testversion)
 - `npm --prefix app run app` – startet die Desktop-App auf dem Mac
@@ -28,6 +38,8 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
 - `npm --prefix app run demo-files` – erzeugt `Demo-Messdaten/` neu
 
 ## Todo
+- [ ] UV-Vis- und Fluoreszenz-Experimente (Gerüst wie CV: eigener Typ in `types.ts`, Prüfung in `validate.ts`, Seiten unter `app/src/ui/`)
+- [ ] CV: Basislinie für Peakströme (ipc/ipa derzeit ohne Korrektur), CV-Experimente in „Vergleiche“, Desktop-App mit CV-Daten testen
 - [ ] **Export als Origin-Datei** (.opju) – bis dahin: „Alle Daten“ → CSV oder Kopieren und in Origin einfügen
 - [~] Desktop-App (Electron): Testversion 0.1.0 für Windows (`app/release/`, Checkliste `WINDOWS-TEST-v1.md`) – Datenordner mit einem Ordner pro Experiment, Nextcloud-sicher, Chemotion-Upload. Offen: Original-.sp-Dateien in den Experiment-Ordner, Programmsymbol, Mac-Version, Updates
 - [x] Binäre .sp-Dateien (PerkinElmer LS55) direkt einlesen – geprüft mit `Real-Data/` (V3, 28 Dateien) gegen `sp_converter.py` und die Referenz-CSV

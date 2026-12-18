@@ -14,6 +14,13 @@ import { groupItems, timeFigure } from '../src/ui/figures.ts'
 import { getPngDpi, setPngDpi } from '../src/model/png.ts'
 import { isPerkinElmerSp, parsePerkinElmerSp } from '../src/model/spfile.ts'
 import { existsSync, readFileSync } from 'node:fs'
+import { actualConcM, branches, coupleFor, coupleRows, fcHalf, fcOf, findPeak, fmtNum, labelFromFile, parseCvText, targetMassMg } from '../src/model/cv.ts'
+import { demoCvExperiment, demoCvScans, DEMO_FC_E0, DEMO_OX_E0, DEMO_RED_E0 } from '../src/model/cvDemo.ts'
+import { newCvExperiment, newCvFigure, newCvVersion } from '../src/model/factory.ts'
+import { checkAnyExperiment, checkCvExperiment } from '../src/model/validate.ts'
+import { CV_PALETTE, cvXLabel, niceBar, renderCvPlot, resolveTraces } from '../src/ui/cvPlot.ts'
+import type { CvExperiment, CvScan } from '../src/model/types.ts'
+import { uid } from '../src/model/util.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -345,6 +352,116 @@ eq('kein Muster', parseFileName('notizen.txt'), null)
   const ton = (r: typeof rA, n: number) => r.cuvettes.find((c) => c.cuvette.no === n)!.rows.at(-1)!.TON
   const other = rA.cuvettes.find((c) => c.cuvette.no !== no)!.cuvette.no
   eq('doppelte c(Kat) in einer Küvette → halbe TON nur dort, andere Küvette und anderes Experiment unverändert', [+(ton(rB, no) / ton(rA, no)).toFixed(6), ton(rB, other) === ton(rA, other), rB.cuvettes.find((c) => c.cuvette.no === no)!.catUM / rA.cuvettes.find((c) => c.cuvette.no === no)!.catUM], [0.5, true, 2])
+}
+
+// ---------- 15. Cyclovoltammetrie ----------
+{
+  console.log('\n15. CV: Einlesen, Peaks, Ferrocen, Speichern, Abbildung')
+  const { fc, compound } = demoCvScans()
+  // NOVA-Export nachbauen: Semikolon, Dezimalkomma, WE(1).Potential leer, Zeitspalte, BOM
+  const nova = (scans: CvScan[]) => {
+    const lines = ['﻿Potential applied (V);Time (s);WE(1).Current (A);WE(1).Potential (V);Scan;Index;WE(1).Charge (C);Q+;Q-;Current range']
+    let t = 6.6
+    let k = 0
+    for (const s of scans)
+      s.E.forEach((e, i) => {
+        lines.push([String(e), String(t), s.I[i].toExponential(6).replace('e', 'E'), '', s.no, ++k, '0', '0', '0', '1 µA'].map((v) => String(v).replace('.', ',')).join(';'))
+        t += 0.0244140625
+      })
+    return lines.join('\r\n')
+  }
+  const p = parseCvText(nova(compound))
+  eq('NOVA: Scans, Punkte, Vorschub, Schrittweite erkannt', [p.scans.length, p.scans.map((s) => s.E.length), p.scanRate, p.stepMV], [3, compound.map((s) => s.E.length), 100, 2.44])
+  eq('NOVA: Werte unverändert (Komma → Punkt, E-Notation)', [p.scans[1].E[100], p.scans[1].I[100], p.columns], [compound[1].E[100], compound[1].I[100], 'Potential applied (V) / WE(1).Current (A) / Scan'])
+  const tab = 'E (mV)\tI (µA)\tCycle\n' + compound[0].E.slice(0, 50).map((e, i) => `${e * 1000}\t${compound[0].I[i] * 1e6}\t1`).join('\n')
+  const p2 = parseCvText(tab)
+  near('Tabulator, Einheiten mV und µA → V und A', p2.scans[0].I[10], compound[0].I[10], 1e-6)
+  near('… Potential', p2.scans[0].E[10], compound[0].E[10], 1e-9)
+  const p3 = parseCvText('0.1,1e-6\n0.2,2e-6\n0.3,3e-6\n')
+  eq('ohne Kopfzeile: Spalte 1 = E, Spalte 2 = I', [p3.scans[0].E, p3.scans[0].I], [[0.1, 0.2, 0.3], [1e-6, 2e-6, 3e-6]])
+  let err = ''
+  try {
+    parseCvText('Datum;Name\nheute;x\n')
+  } catch (e) {
+    err = (e as Error).message
+  }
+  eq('unbrauchbare Datei → verständliche Meldung', /Keine Spalten/.test(err), true)
+  eq('Name aus Datei', [labelFromFile('AT-109-CV-ox-2.txt'), labelFromFile('Messung.csv')], ['ox-2', 'Messung'])
+
+  // Äste und Peaks
+  eq('Äste: Start → Umkehr 1 → Umkehr 2 → Start', branches(compound[1].E).map((b) => b.dir), [-1, 1, -1])
+  const near0 = (s: CvScan, E: number, dir: 1 | -1) => {
+    let best = -1
+    for (const b of branches(s.E).filter((x) => x.dir === dir))
+      for (let i = b.start; i <= b.end; i++) if (best < 0 || Math.abs(s.E[i] - E) < Math.abs(s.E[best] - E)) best = i
+    return best
+  }
+  // absichtlich 40 mV neben den Peak klicken: Suche findet ihn trotzdem
+  const a = findPeak(fc[1], near0(fc[1], DEMO_FC_E0 + 0.07, 1))
+  const c = findPeak(fc[1], near0(fc[1], DEMO_FC_E0 - 0.07, -1))
+  const half = (fc[1].E[a.idx] + fc[1].E[c.idx]) / 2
+  eq('Fc: Art aus Laufrichtung (Hinlauf Max., Rücklauf Min.)', [a.kind, c.kind], ['ox', 'red'])
+  near('Fc: E½ = E⁰ (±5 mV)', half, DEMO_FC_E0, 0.005 / DEMO_FC_E0)
+  const dEp = fc[1].E[a.idx] - fc[1].E[c.idx]
+  eq('Fc: ΔEp reversibel (50–80 mV)', dEp > 0.05 && dEp < 0.08, true)
+  eq('Fc: Maximum ist echtes Maximum auf dem Ast', fc[1].I[a.idx] >= Math.max(...fc[1].I.slice(a.idx - 3, a.idx + 4)) - 2e-7, true)
+
+  // Experiment mit Fc-Bezug und zwei Paaren
+  const e = demoCvExperiment()
+  const m = e.measurements[0]
+  e.ferrocene = { measId: 'demo-cv-fc', scan: 2, oxIdx: a.idx, redIdx: c.idx }
+  const pick = (E: number, dir: 1 | -1) => {
+    const r = findPeak(m.scans[1], near0(m.scans[1], E, dir))
+    e.peaks.push({ id: uid(), measId: m.id, scan: 2, idx: r.idx, kind: r.kind, couple: coupleFor(e.peaks, m, 2, r.kind, m.scans[1].E[r.idx]) })
+  }
+  pick(DEMO_RED_E0 - 0.03, -1)
+  pick(DEMO_OX_E0 + 0.03, 1)
+  pick(DEMO_RED_E0 + 0.03, 1)
+  pick(DEMO_OX_E0 - 0.03, -1)
+  eq('Paare automatisch: Red./Reox. = Paar 1, Ox./Rered. = Paar 2', e.peaks.map((x) => [x.kind, x.couple]), [['red', 1], ['ox', 2], ['ox', 1], ['red', 2]])
+  const fcr = fcOf(e)!
+  const rows = coupleRows(e, fcr.half)
+  near('E½ Reduktion gegen Fc/Fc⁺ (±10 mV)', rows[0].half!, DEMO_RED_E0 - DEMO_FC_E0, 0.01 / 1.5)
+  near('E½ Oxidation gegen Fc/Fc⁺ (±10 mV)', rows[1].half!, DEMO_OX_E0 - DEMO_FC_E0, 0.01 / 0.95)
+  eq('E½ von Hand hat Vorrang, wenn gewählt', fcHalf({ ...e.ferrocene, useManual: true, manualV: 0.123 }, e.measurements)?.half, 0.123)
+  near('Soll-Einwaage TBAPF6: 0.1 M · 5 mL · 387.43 g/mol', targetMassMg(0.1, 5, 387.43)!, 193.715, 1e-6)
+  near('Ist-Konzentration aus Einwaage / M', actualConcM(193.715, 5, 387.43)!, 0.1, 1e-9)
+
+  // Speichern und Laden (Browser-Speicher / Datenordner / Import): nichts geht verloren
+  const fig = newCvFigure('Test')
+  fig.traces = [{ measId: m.id, scan: 2, color: 'url(javascript:alert(1))' }, { measId: m.id, scan: 3, color: '#ff0000', name: 'x' }]
+  fig.markers = [{ E: rows[0].half! }]
+  ;(fig as unknown as Record<string, unknown>).evil = '<script>'
+  e.figures = [fig]
+  const s15 = defaultSettings()
+  const st = checkState(JSON.parse(JSON.stringify({ settings: s15, experiments: [e, newCvExperiment(s15)], comparisons: [] })))
+  const back = st.state.experiments[0] as CvExperiment
+  eq('Zustand mit CV-Experimenten: nichts beschädigt', [st.broken.length, st.state.experiments.length, back.kind], [0, 2, 'cv'])
+  eq('… Messdaten, Peaks und Fc unverändert', [JSON.stringify(back.measurements) === JSON.stringify(e.measurements), JSON.stringify(back.peaks) === JSON.stringify(e.peaks), JSON.stringify(back.ferrocene) === JSON.stringify(e.ferrocene)], [true, true, true])
+  eq('… gefährliche Farbe und unbekannte Felder der Abbildung entfernt', [back.figures[0].traces[0].color, back.figures[0].traces[1].color, 'evil' in back.figures[0]], [undefined, '#ff0000', false])
+  const bad = JSON.parse(JSON.stringify(e))
+  bad.measurements[0].scans[0].I[5] = 'x'
+  bad.peaks.push({ id: 'p', measId: m.id, scan: 2, idx: 99999, kind: 'ox', couple: 9 })
+  eq('kaputte Messwerte → abgelehnt; Peak ins Leere → still entfernt', [!!checkCvExperiment(bad).exp, checkCvExperiment({ ...JSON.parse(JSON.stringify(e)), peaks: bad.peaks }).exp?.peaks.length], [false, 4])
+  eq('unbekannter Experimenttyp → verständliche Meldung', /Unbekannter Experimenttyp/.test(checkAnyExperiment({ kind: 'nmr', id: 'x' }).errors[0]), true)
+  const v2 = newCvVersion(e, [e])
+  eq('neue Version: Angaben bleiben, Messdaten/Peaks/Fc leer', [v2.version, v2.params.compound, v2.measurements.length, v2.peaks.length, Object.keys(v2.ferrocene).length, v2.params.compoundMassMg], [2, e.params.compound, 0, 0, 0, undefined])
+
+  // Abbildung
+  const tr = resolveTraces(back.figures[0], back, [back])
+  eq('Kurven: Potential gegen Fc verschoben, Name/Farbe', [+(tr[0].E[0] - (m.scans[1].E[0] - fcr.half)).toFixed(9), tr[0].name, tr[1].name, tr[0].color], [0, '2. Scan', 'x', CV_PALETTE[0]])
+  const r1 = renderCvPlot({ ...back.figures[0], decimalComma: true }, tr, 8.5, cvXLabel(true))
+  eq('SVG: Maßstab, E½-Wert mit Komma, kursives vs., hochgestelltes +, kein NaN', [/ µA</.test(r1.svg), r1.svg.includes(`>${fmtNum(rows[0].half!, 2, true)}<`), r1.svg.includes('font-style="italic">vs.'), r1.svg.includes('baseline-shift="super"'), r1.svg.includes('NaN')], [true, true, true, true, false])
+  const r2 = renderCvPlot({ ...back.figures[0], layout: 'stacked', ownScale: true, legend: 'tl' }, tr, 8.5, cvXLabel(true))
+  eq('gestapelt mit eigenem Maßstab: zwei Maßstabsbalken', (r2.svg.match(/ µA</g) ?? []).length, 2)
+  eq('runder Maßstab', [niceBar(37), niceBar(9.6), niceBar(0.18)], [20, 5, 0.1])
+
+  // echte Messdateien (nicht im Repo) – nur, wenn vorhanden
+  const real = new URL('../../CV Messdaten/AT-109-CV-ox.txt', import.meta.url)
+  if (existsSync(real)) {
+    const r = parseCvText(readFileSync(real, 'utf8'))
+    eq('echte NOVA-Datei: 3 Scans à 2212 Punkte, 100 mV/s, 2.44 mV', [r.scans.length, r.scans.map((s) => s.E.length), Math.round(r.scanRate!), r.stepMV], [3, [2212, 2212, 2212], 100, 2.44])
+  } else console.log('     (CV Messdaten/ fehlt – Test mit echten Dateien übersprungen)')
 }
 
 console.log(`\n${n - fails}/${n} Prüfungen bestanden`)

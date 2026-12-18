@@ -15,3 +15,7 @@ Python/
 /*.csv
 /*.png
 *.local.json
+
+# Eigene CV-Messdaten und Beispielabbildungen – nicht öffentlich
+CV Messdaten/
+CV-Beispiel-Plots/

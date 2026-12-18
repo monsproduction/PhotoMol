@@ -6,9 +6,9 @@
 //    Ungespeichertes daran hängt; sonst Konflikt → der Nutzer entscheidet.
 import { useSyncExternalStore } from 'react'
 import { emptyState } from './model/factory.ts'
-import type { AppState, Comparison, Experiment, Settings } from './model/types.ts'
+import type { AnyExperiment, AppState, Comparison, Settings } from './model/types.ts'
 import { fullName } from './model/util.ts'
-import { checkComparison, checkExperiment, checkSettings } from './model/validate.ts'
+import { checkAnyExperiment, checkComparison, checkSettings } from './model/validate.ts'
 import { getState, installBackend, migrate, replaceSilently, setSaveError } from './store.ts'
 
 type Res<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -109,7 +109,7 @@ export function useDesktopStatus(): DesktopStatus {
 
 const serSettings = (s: Settings) => JSON.stringify({ format: 'photomol-einstellungen', version: 1, settings: s }, null, 1)
 const serComparisons = (c: Comparison[]) => JSON.stringify({ format: 'photomol-vergleiche', version: 1, comparisons: c }, null, 1)
-const serExp = (e: Experiment) => JSON.stringify(e)
+const serExp = (e: AnyExperiment) => JSON.stringify(e)
 
 function parseSettings(text: string): Settings | null {
   const o = JSON.parse(text)
@@ -125,8 +125,8 @@ function parseComparisons(text: string): Comparison[] | null {
   const out = raw.map((r) => checkComparison(r))
   return out.every(Boolean) ? (out as Comparison[]) : null
 }
-function parseExperiment(text: string, settings: Settings): Experiment | null {
-  return checkExperiment(JSON.parse(text), settings).exp ?? null
+function parseExperiment(text: string, settings: Settings): AnyExperiment | null {
+  return checkAnyExperiment(JSON.parse(text), settings).exp ?? null
 }
 
 /** aktueller Inhalt zu einem Schlüssel (null = gibt es hier nicht) */
@@ -210,7 +210,7 @@ export async function bootstrapDesktop(): Promise<void> {
     const file = `Experimente/${x.folder}/experiment.json`
     try {
       const raw = JSON.parse(x.text)
-      const chk = checkExperiment(raw, state.settings)
+      const chk = checkAnyExperiment(raw, state.settings)
       if (chk.exp) {
         state.experiments.push(chk.exp)
         lastWritten.set(`exp:${x.id}`, x.text)

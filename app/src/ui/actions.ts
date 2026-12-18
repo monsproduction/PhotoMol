@@ -1,7 +1,8 @@
 import { DEMO_PIPETTES, DEMO_SUBSTANCES, demoExperiments } from '../model/demo.ts'
-import { newExperiment, newVersion } from '../model/factory.ts'
-import type { Experiment } from '../model/types.ts'
-import { checkExperiment, checkState, type StateCheck } from '../model/validate.ts'
+import { demoCvExperiment } from '../model/cvDemo.ts'
+import { newCvExperiment, newCvVersion, newExperiment, newVersion } from '../model/factory.ts'
+import { isCv, type AnyExperiment, type ExpKind } from '../model/types.ts'
+import { checkAnyExperiment, checkState, type StateCheck } from '../model/validate.ts'
 import { fullName, uid } from '../model/util.ts'
 import { download, getState, update } from '../store.ts'
 
@@ -13,7 +14,7 @@ export function loadDemo() {
     for (const sub of DEMO_SUBSTANCES) if (!s.settings.substances.some((x) => x.id === sub.id)) s.settings.substances.push(structuredClone(sub))
     for (const p of DEMO_PIPETTES) if (!s.settings.pipettes.some((x) => x.id === p.id)) s.settings.pipettes.push(structuredClone(p))
     const exps = demoExperiments(s.settings)
-    for (const e of exps) {
+    for (const e of [...exps, demoCvExperiment(s.settings.defaults.prefix)]) {
       s.experiments = s.experiments.filter((x) => x.id !== e.id)
       s.experiments.push(e)
     }
@@ -43,25 +44,25 @@ export function removeDemo() {
   })
 }
 
-export function createExperiment(): string {
-  const e = newExperiment(getState().settings)
+export function createExperiment(kind: ExpKind = 'photo'): string {
+  const e = kind === 'cv' ? newCvExperiment(getState().settings) : newExperiment(getState().settings)
   update((s) => {
     s.experiments.push(e)
   })
   return e.id
 }
 
-export function createVersion(exp: Experiment): string {
+export function createVersion(exp: AnyExperiment): string {
   const s0 = getState()
-  const e = newVersion(exp, s0.experiments, s0.settings)
+  const e = isCv(exp) ? newCvVersion(exp, s0.experiments) : newVersion(exp, s0.experiments, s0.settings)
   update((s) => {
     s.experiments.push(e)
   })
   return e.id
 }
 
-export function duplicateExperiment(exp: Experiment): string {
-  const e: Experiment = structuredClone(exp)
+export function duplicateExperiment(exp: AnyExperiment): string {
+  const e: AnyExperiment = structuredClone(exp)
   e.id = uid()
   e.name = `${exp.name}-Kopie`
   e.version = 1
@@ -80,7 +81,7 @@ export function deleteExperiment(id: string) {
   })
 }
 
-export function exportExperiment(exp: Experiment) {
+export function exportExperiment(exp: AnyExperiment) {
   download(`${fullName(exp)}.photomol.json`, JSON.stringify({ photomol: 1, experiment: exp }, null, 1))
 }
 
@@ -100,7 +101,7 @@ export async function importFile(file: File): Promise<string> {
   if (!d || typeof d !== 'object' || (d.experiment === undefined && d.state === undefined)) throw new Error(`„${file.name}“ ist keine PhotoMol-Datei.`)
   const settings = getState().settings
   if (d.experiment !== undefined) {
-    const { exp, errors } = checkExperiment(d.experiment, settings)
+    const { exp, errors } = checkAnyExperiment(d.experiment, settings)
     if (!exp) throw new Error(`Import abgebrochen – die Datei ist unvollständig oder beschädigt:\n• ${errors.slice(0, 6).join('\n• ')}${errors.length > 6 ? `\n… und ${errors.length - 6} weitere` : ''}`)
     const replaced = getState().experiments.some((x) => x.id === exp.id)
     update((s) => {
@@ -134,7 +135,12 @@ export async function importFile(file: File): Promise<string> {
   return msg
 }
 
-export function experimentStatus(e: Experiment): { text: string; cls: string } {
+export function experimentStatus(e: AnyExperiment): { text: string; cls: string } {
+  if (isCv(e)) {
+    if (!e.measurements.length) return { text: 'Planung', cls: '' }
+    if (e.peaks.length) return { text: 'Ausgewertet', cls: 'ok' }
+    return { text: 'Gemessen', cls: 'accent' }
+  }
   if (e.spectra.length) {
     const expected = e.cuvettes.length * e.conditions.times.length
     return e.spectra.length >= expected ? { text: 'Gemessen', cls: 'ok' } : { text: `Teilweise gemessen (${e.spectra.length}/${expected})`, cls: 'warn' }
