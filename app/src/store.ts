@@ -182,17 +182,23 @@ export function updateCv(id: string, fn: (e: CvExperiment) => void) {
   updateAny(id, (e) => isCv(e) && fn(e))
 }
 
-function updateAny(id: string, fn: (e: AnyExperiment) => void) {
+function updateAny(id: string, fn: (e: AnyExperiment) => void, stamp?: string) {
   const i = state.experiments.findIndex((e) => e.id === id)
   if (i < 0) return
   const e = structuredClone(state.experiments[i])
   fn(e)
-  e.updated = new Date().toISOString()
+  e.updated = stamp ?? new Date().toISOString()
   const experiments = [...state.experiments]
   experiments[i] = e
   state = { ...state, experiments }
   notify()
   scheduleSave()
+}
+
+/** Upload nach Chemotion vermerken; „geändert seit dem Upload“ = updated später als at */
+export function recordChemotionUpload(id: string, r: { id: number; url: string; collection: string }) {
+  const at = new Date().toISOString()
+  updateAny(id, (e) => void (e.chemotion = [...(e.chemotion ?? []), { at, ...r }]), at)
 }
 
 export function updateSettings(fn: (s: Settings) => void) {

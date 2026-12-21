@@ -30,6 +30,10 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
   Modulation time und Interval time (Step und Intervall werden aus der Datei erkannt). Import nimmt den Differenzstrom (NOVA „δ.Current“).
   Ferrocen: ein Peak genügt. Peaks einzeln (Ep vs. Fc/Fc⁺, ip), optional auf E½ umgerechnet (oxidativ + ΔE/2, reduktiv − ΔE/2).
   Eigene DPV-Messdaten (`DPV Messdaten/`) sind nicht im Repo.
+- **Chemotion (alle Typen)** – Schritt „Chemotion“ legt einen Research Plan an (Angaben, Ergebnistabelle, Abbildungen; Desktop-App).
+  Jeder Upload wird im Experiment vermerkt: Hinweis auf der Chemotion-Seite, „In Chemotion“ im Kopf und in der Liste
+  („geändert“, wenn das Experiment danach bearbeitet wurde). Ein neuer Typ braucht nur seine Bausteine (`model/report.ts`, `model/cvReport.ts`)
+  und `ui/ChemotionPanel.tsx`.
 - UV-Vis und Fluoreszenz – folgen.
 
 ## Desktop-App (Testversion)

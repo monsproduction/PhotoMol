@@ -134,6 +134,7 @@ export function newCvVersion(exp: CvExperiment, all: AnyExperiment[]): CvExperim
   copy.ferrocene = {}
   copy.figures = []
   delete copy.acceptedFileNames
+  delete copy.chemotion
   return copy
 }
 
@@ -146,6 +147,7 @@ export function newVersion(exp: Experiment, all: AnyExperiment[], s: Settings): 
   copy.created = copy.updated = new Date().toISOString()
   copy.checks = {}
   copy.spectra = []
+  delete copy.chemotion
   copy.results = ''
   copy.calibration = { ...s.calibration }
   copy.question = exp.question

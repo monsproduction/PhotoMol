@@ -13,12 +13,15 @@ import { CvFiguresStep } from './CvFigures.tsx'
 import { CvPicker } from './CvPicker.tsx'
 import { CV_PALETTE } from '../cvPlot.ts'
 
+import { ChemotionBadge } from '../ChemotionPanel.tsx'
+import { CvChemotionStep } from './CvChemotion.tsx'
 export const CV_STEPS = [
   { id: 'angaben', name: 'Angaben' },
   { id: 'messdaten', name: 'Messdaten' },
   { id: 'ferrocen', name: 'Ferrocen' },
   { id: 'peaks', name: 'Peaks & Potentiale' },
   { id: 'abbildungen', name: 'Abbildungen' },
+  { id: 'chemotion', name: 'Chemotion' },
 ] as const
 export type CvStepId = (typeof CV_STEPS)[number]['id']
 
@@ -44,6 +47,7 @@ function doneSteps(e: CvExperiment): Set<CvStepId> {
   if (fcOf(e)) d.add('ferrocen')
   if (e.peaks.length) d.add('peaks')
   if (e.figures.some((f) => f.traces.length)) d.add('abbildungen')
+  if (e.chemotion?.length) d.add('chemotion')
   return d
 }
 
@@ -60,6 +64,7 @@ export function CvView({ exp, step }: { exp: CvExperiment; step: string }) {
         <span className={`kind-tag ${exp.kind}`}>{exp.kind.toUpperCase()}</span>
         <span className="name">{fullName(exp)}</span>
         <span className={`badge ${st.cls}`}>{st.text}</span>
+        <ChemotionBadge exp={exp} />
         <span className="spacer" />
         <button className="btn small" onClick={() => exportExperiment(exp)} title="Experiment als Datei speichern">
           Exportieren
@@ -82,6 +87,7 @@ export function CvView({ exp, step }: { exp: CvExperiment; step: string }) {
       {cur === 'ferrocen' && <CvFerroceneStep exp={exp} />}
       {cur === 'peaks' && <CvPeaksStep exp={exp} />}
       {cur === 'abbildungen' && <CvFiguresStep exp={exp} />}
+      {cur === 'chemotion' && <CvChemotionStep exp={exp} />}
 
       <div className="row no-print" style={{ marginTop: 20 }}>
         {prev && (

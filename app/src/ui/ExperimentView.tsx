@@ -14,6 +14,7 @@ import { DataStep } from './steps/Data.tsx'
 import { EvaluationStep } from './steps/Evaluation.tsx'
 import { PublicationStep } from './steps/Publication.tsx'
 import { ChemotionStep } from './steps/Chemotion.tsx'
+import { ChemotionBadge } from './ChemotionPanel.tsx'
 
 export const STEPS = [
   { id: 'frage', name: 'Fragestellung' },
@@ -58,6 +59,7 @@ export function ExperimentView({ exp, step }: { exp: Experiment; step: StepId })
       <div className="exp-head">
         <span className="name">{fullName(exp)}</span>
         <span className={`badge ${st.cls}`}>{st.text}</span>
+        <ChemotionBadge exp={exp} />
         <span className="spacer" />
         <button className="btn small" onClick={() => exportExperiment(exp)} title="Experiment als Datei speichern">
           Exportieren

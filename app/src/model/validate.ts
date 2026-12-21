@@ -171,6 +171,17 @@ function checkCalibration(v: unknown): Calibration | null {
   return { a: v.a, b: v.b, c: v.c, note: isStr(v.note) ? v.note : '' }
 }
 
+/** Chemotion-Uploads: nur vollständige Einträge mit https-Link behalten */
+function cleanChemotion(e: Obj) {
+  const out: { at: string; id: number; url: string; collection: string }[] = []
+  for (const r of Array.isArray(e.chemotion) ? e.chemotion : [])
+    if (isObj(r) && isStr(r.at) && Number.isInteger(r.id) && isStr(r.url) && /^https?:\/\//.test(r.url) && isStr(r.collection))
+      out.push({ at: r.at, id: r.id as number, url: r.url, collection: r.collection })
+  if (out.length) e.chemotion = out.slice(-50)
+  else delete e.chemotion
+}
+
+
 /**
  * Prüft ein Experiment aus einer Datei. Gibt eine bereinigte Kopie zurück oder die Liste der Fehler.
  * Am Ende wird einmal Planung und Auswertung durchgerechnet – stürzt das ab, wird das Experiment ebenfalls abgelehnt.
@@ -192,6 +203,7 @@ export function checkExperiment(
   if (!isStr(e.updated)) e.updated = e.created
   for (const k of ['question', 'goal', 'notes', 'results'])
     if (!isStr(e[k])) e[k] = ''
+  cleanChemotion(e)
   e.showConversion = e.showConversion === true
 
   // Bedingungen
@@ -442,6 +454,7 @@ export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: s
   if (!isStr(e.created)) e.created = now
   if (!isStr(e.updated)) e.updated = e.created
   for (const k of ['question', 'notes', 'results']) if (!isStr(e[k])) e[k] = ''
+  cleanChemotion(e)
 
   if (!isObj(e.params)) e.params = {}
   const p = e.params as Obj

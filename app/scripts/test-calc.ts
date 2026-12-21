@@ -18,6 +18,7 @@ import { actualConcM, branches, coupleFor, coupleRows, fcHalf, fcOf, findPeak, f
 import { demoCvExperiment, demoCvScans, demoDpvExperiment, demoDpvScans, simulateDpv, DEMO_FC_E0, DEMO_OX_E0, DEMO_RED_E0 } from '../src/model/cvDemo.ts'
 import { newCvExperiment, newCvFigure, newCvVersion } from '../src/model/factory.ts'
 import { checkAnyExperiment, checkCvExperiment } from '../src/model/validate.ts'
+import { cvResearchPlanBlocks } from '../src/model/cvReport.ts'
 import { CV_PALETTE, cvXLabel, layoutMarkers, markerKey, niceBar, renderCvPlot, resolveTraces } from '../src/ui/cvPlot.ts'
 import { isCv, isDpv, isPhoto, type CvExperiment, type CvScan } from '../src/model/types.ts'
 import { uid } from '../src/model/util.ts'
@@ -462,6 +463,20 @@ eq('kein Muster', parseFileName('notizen.txt'), null)
     const r = parseCvText(readFileSync(real, 'utf8'))
     eq('echte NOVA-Datei: 3 Scans à 2212 Punkte, 100 mV/s, 2.44 mV', [r.scans.length, r.scans.map((s) => s.E.length), Math.round(r.scanRate!), r.stepMV], [3, [2212, 2212, 2212], 100, 2.44])
   } else console.log('     (CV Messdaten/ fehlt – Test mit echten Dateien übersprungen)')
+
+  // Research Plan (Chemotion) für CV: Angaben, Paar-Tabelle, Ergebnisse
+  {
+    const ex = structuredClone(e)
+    ex.params = { ...ex.params, solvent: 'MeCN', electrolyte: 'TBAPF6', electrolyteConcM: 0.1, compound: 'Test-Verbindung', compoundConcMM: 1, scanRate: 100 }
+    ex.results = 'reversible Reduktion'
+    const bl = cvResearchPlanBlocks(ex, { setup: true, figures: true, tables: true }, [{ title: 'Abb', svg: '<svg/>' }])
+    const txt = bl.filter((b) => b.t === 'text').flatMap((b) => (b.t === 'text' ? b.segs.map((x) => x.text) : [])).join('')
+    eq('CV-Plan: Methode, Leitsalz, Scan rate, Fc-Bezug', ['Cyclovoltammetrie', 'Leitsalz: TBAPF6 (0.1 M', 'Scan rate 100 mV/s', 'E½(Fc/Fc⁺) ='].filter((x) => !txt.includes(x)), [])
+    const tb = bl.find((b) => b.t === 'table')
+    eq('CV-Plan: Tabelle mit E½ vs. Fc und zwei Paaren', tb?.t === 'table' && tb.table.header[5] === 'E½ / V vs. Fc/Fc⁺' && tb.table.rows.length, 2)
+    eq('CV-Plan: Reihenfolge Text, Ergebnisse, Tabelle, Fazit, Abbildung', bl.map((b) => b.t), ['text', 'text', 'table', 'text', 'figure'])
+    eq('CV-Plan: nur Abbildungen', cvResearchPlanBlocks(ex, { setup: false, figures: true, tables: false }, [{ title: 'Abb', svg: '' }]).map((b) => b.t), ['figure'])
+  }
 }
 
 // ---------- 16. Differenzpulsvoltammetrie ----------
@@ -542,6 +557,25 @@ eq('kein Muster', parseFileName('notizen.txt'), null)
     })
     eq(`echte DPV-Dateien (${files.length}) lassen sich einlesen`, res.every(Boolean), true)
   } else console.log('     (DPV Messdaten/ fehlt oder ist leer – Test mit echten Dateien übersprungen)')
+
+  // Research Plan (Chemotion) für DPV: Messparameter und Peak-Tabelle
+  {
+    const bl = cvResearchPlanBlocks(e, { setup: true, figures: false, tables: true }, [])
+    const txt = bl.flatMap((b) => (b.t === 'text' ? b.segs.map((x) => x.text) : [])).join('')
+    eq('DPV-Plan: Methode und Messparameter', ['Differenzpulsvoltammetrie', 'Modulation amplitude 25 mV', 'Interval time 0.5 s', 'effektiver Vorschub 10 mV/s'].every((x) => txt.includes(x)), true)
+    const tb = bl.find((b) => b.t === 'table')
+    eq('DPV-Plan: Peak-Tabelle (Art, Ep)', tb?.t === 'table' ? [tb.table.header[3], tb.table.rows.map((r) => r[2]).sort()] : null, [`${e.params.halfCorr ? 'E½' : 'Ep'} / V vs. Fc/Fc⁺`, ['Oxidation', 'Reduktion']])
+  }
+  // Chemotion-Upload wird vermerkt, übersteht Speichern, neue Versionen/Kopien starten ohne
+  {
+    const up = { ...structuredClone(e), chemotion: [{ at: '2026-12-21T10:00:00.000Z', id: 42, url: 'https://eln.example/mydb/collection/1/research_plan/42', collection: 'AT' }, { at: 'x', id: 'kaputt', url: 'javascript:alert(1)', collection: 'AT' }] }
+    const back = checkCvExperiment(JSON.parse(JSON.stringify(up))).exp!
+    eq('Upload-Vermerk bleibt, ungültiger fällt weg', back.chemotion?.map((r) => r.id), [42])
+    eq('neue Version ohne Upload-Vermerk', newCvVersion(back, [back]).chemotion, undefined)
+    const photo = structuredClone(demoExperiments(defaultSettings())[0])
+    const pb = checkExperiment(JSON.parse(JSON.stringify({ ...photo, chemotion: [{ at: '2026-12-21T10:00:00.000Z', id: 7, url: 'https://eln.example/x', collection: 'C' }] }))).exp!
+    eq('Photokatalyse: Upload-Vermerk bleibt beim Speichern', pb.chemotion?.[0].id, 7)
+  }
 }
 
 console.log('\n17. Abbildungen: Linienbeschriftungen ohne Überlappung, Elemente verschiebbar')

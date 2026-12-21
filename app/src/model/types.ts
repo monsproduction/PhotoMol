@@ -188,6 +188,16 @@ export interface ExpBase {
   results: string
   /** Dateinamen-Stämme anderer Schreibweise, die der Nutzer für dieses Experiment akzeptiert hat */
   acceptedFileNames?: string[]
+  /** Uploads als Research Plan nach Chemotion (neueste zuletzt) */
+  chemotion?: ChemotionUploadRecord[]
+}
+
+/** Ein Upload nach Chemotion: wann, wohin, Link zum Research Plan */
+export interface ChemotionUploadRecord {
+  at: string
+  id: number
+  url: string
+  collection: string
 }
 
 /** Photokatalyse-Experiment */
@@ -224,6 +234,8 @@ export interface Experiment {
   dataset?: { title?: string; description?: string }
   /** Dateinamen-Stämme anderer Schreibweise, die der Nutzer für dieses Experiment akzeptiert hat (z. B. „AT-3Cz+-MeBiPyRh-V3“) */
   acceptedFileNames?: string[]
+  /** Uploads als Research Plan nach Chemotion (neueste zuletzt) */
+  chemotion?: ChemotionUploadRecord[]
 }
 
 export type Quantity = 'TON' | 'TOF' | 'Conversion' | 'Konzentration'

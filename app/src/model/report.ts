@@ -249,8 +249,13 @@ export function researchPlanHtml(
   groupTable: Table | null,
   figures: { title: string; svg: string }[],
 ): string {
-  const h: string[] = [`<h1>${esc(fullName(exp))}</h1>`]
-  for (const b of researchPlanBlocks(exp, plan, pipettes, parts, groupTable, figures)) {
+  return blocksHtml(fullName(exp), researchPlanBlocks(exp, plan, pipettes, parts, groupTable, figures))
+}
+
+/** Bausteine eines Research Plans als HTML (Vorschau, HTML-Datei) – gilt für alle Experimenttypen */
+export function blocksHtml(title: string, blocks: RpBlock[]): string {
+  const h: string[] = [`<h1>${esc(title)}</h1>`]
+  for (const b of blocks) {
     if (b.t === 'text') {
       const inner = b.segs
         .map((sg) => {

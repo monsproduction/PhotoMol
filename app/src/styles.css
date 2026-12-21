@@ -93,6 +93,9 @@ table.tbl tr.dark td { background: #f7f6f9; }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.err { background: var(--err-soft); color: var(--err); }
 .badge.accent { background: var(--accent-soft); color: var(--accent); }
+.badge.chem { background: #e4eefb; color: #1f4f8a; }
+.badge.chem.changed { background: var(--warn-soft); color: var(--warn); }
+.chem-note .btn { margin-left: 6px; vertical-align: baseline; }
 .badge.role-PS { background: #e9e7fd; color: #4d3fc4; }
 .badge.role-CAT { background: #fde7ef; color: #b5265e; }
 .badge.role-SED { background: #e3f3f6; color: #157282; }

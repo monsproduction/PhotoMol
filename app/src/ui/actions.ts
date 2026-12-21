@@ -68,6 +68,7 @@ export function duplicateExperiment(exp: AnyExperiment): string {
   e.version = 1
   e.created = e.updated = new Date().toISOString()
   delete e.acceptedFileNames
+  delete e.chemotion
   update((s) => {
     s.experiments.push(e)
   })

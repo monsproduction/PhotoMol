@@ -5,6 +5,7 @@ import { EXP_KINDS, isCv, type AnyExperiment, type ExpKind } from '../model/type
 import { go } from '../App.tsx'
 import { confirmDelete, Panel, toast } from './common.tsx'
 import { createExperiment, createVersion, deleteExperiment, duplicateExperiment, experimentStatus, exportExperiment, importFile, loadDemo } from './actions.ts'
+import { ChemotionBadge } from './ChemotionPanel.tsx'
 
 const kindOf = (e: AnyExperiment): ExpKind => (isCv(e) ? e.kind : 'photo')
 
@@ -144,7 +145,7 @@ export function ExperimentList() {
                       </td>
                       <td className="num nowrap">{sizeText(e)}</td>
                       <td>
-                        <span className={`badge ${st.cls}`}>{st.text}</span>
+                        <span className={`badge ${st.cls}`}>{st.text}</span> <ChemotionBadge exp={e} />
                       </td>
                       <td className="muted nowrap">{new Date(e.updated).toLocaleDateString('de-DE')}</td>
                       <td className="nowrap right">
