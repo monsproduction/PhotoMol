@@ -415,6 +415,12 @@ export function cleanCvFigure(v: unknown): CvFigure | null {
     invert: v.invert === true,
   }
   if (v.ownScale === true) f.ownScale = true
+  if (isObj(v.offsets)) {
+    const o: Record<string, { dx: number; dy: number }> = {}
+    for (const [k, d] of Object.entries(v.offsets))
+      if (/^[\w:.\-]{1,40}$/.test(k) && isObj(d) && isNum(d.dx) && isNum(d.dy) && Math.abs(d.dx) <= 5000 && Math.abs(d.dy) <= 5000) o[k] = { dx: d.dx, dy: d.dy }
+    if (Object.keys(o).length) f.offsets = o
+  }
   if (isStr(v.xLabel)) f.xLabel = v.xLabel
   for (const k of ['scaleBar', 'xMin', 'xMax', 'xStep', 'legendX', 'legendY', 'fontTicks', 'fontLabels', 'fontLegend', 'lineWidth', 'axisWidth', 'height'] as const)
     if (isNum(v[k])) (f as unknown as Obj)[k] = v[k]

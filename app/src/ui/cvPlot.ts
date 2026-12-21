@@ -176,11 +176,20 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
   const yAxisW = axisMode ? Math.round(16 + labelFont * 1.2 + 6 * tickFont * 0.58 + 18) : 0
   const L = axisMode ? yAxisW : fig.scaleBarPos === 'left' ? Math.round(maxBarW + 14) : Math.round(Math.max(20, tickChars * tickFont * 0.3 + 8))
   const R = !axisMode && fig.scaleBarPos === 'right' ? Math.round(maxBarW + 14) : Math.round(Math.max(20, tickChars * tickFont * 0.3 + 8))
-  const T = fig.markers.length ? Math.round(tickFont * 1.5 + 12) : 16
   const B = Math.round(tickFont * 1.6 + labelFont * 1.4 + 22)
   const pw = W - L - R
-  const ph = H - T - B
   const sx = (x: number) => L + ((x - ax.min) / (ax.max - ax.min)) * pw
+
+  // Beschriftungen der E½-/Peak-Linien: dürfen sich nie überlagern → bei Bedarf in weitere Zeilen nach oben
+  const mf = tickFont * 1.05
+  const rowH = Math.round(mf * 1.25)
+  const marks = layoutMarkers(
+    fig.markers.filter((m) => m.E >= ax.min && m.E <= ax.max).map((m) => ({ x: sx(m.E), key: markerKey(m.E), text: m.text?.trim() || fmtNum(m.E, 2, comma) })),
+    mf,
+  )
+  const rows = marks.reduce((n, m) => Math.max(n, m.row + 1), 0)
+  const T = rows ? Math.round(tickFont * 1.5 + 12 + (rows - 1) * rowH) : 16
+  const ph = H - T - B
 
   // Bänder: übereinander (ein Band) oder gestapelt (ein Band je Kurve, erste Kurve oben)
   const nb = stacked ? vis.length : 1
@@ -202,6 +211,12 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
   }
 
   const out: string[] = []
+  /** von Hand verschiebbares Element (Vorschau: ziehen; Doppelklick = zurück) */
+  const drag = (key: string, inner: string) => {
+    const o = fig.offsets?.[key]
+    const tr = o && (o.dx || o.dy) ? ` transform="translate(${+o.dx.toFixed(2)},${+o.dy.toFixed(2)})"` : ''
+    return `<g class="pm-drag" data-key="${key}"${tr}>${inner}</g>`
+  }
   const clip = `cvc${Math.random().toString(36).slice(2, 8)}`
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${+W.toFixed(2)} ${H}" width="${+W.toFixed(2)}" height="${H}" font-family="${font}">`)
   out.push(`<rect width="${+W.toFixed(2)}" height="${H}" fill="#fff"/>`)
@@ -226,7 +241,7 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
     out.push(`<text x="${sx(v).toFixed(2)}" y="${y0 + 14 + tickFont}">${fmtNum(v, digitsFor(ax.step), comma)}</text>`)
   }
   out.push('</g>')
-  out.push(`<text x="${L + pw / 2}" y="${H - 14}" text-anchor="middle" font-size="${labelFont}" fill="#000">${richLabel(xLabel)}</text>`)
+  out.push(drag('xlabel', `<text x="${L + pw / 2}" y="${H - 14}" text-anchor="middle" font-size="${labelFont}" fill="#000">${richLabel(xLabel)}</text>`))
 
   // Strom: y-Achse oder Maßstabsbalken
   if (axisMode) {
@@ -241,26 +256,30 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
     out.push(`<g fill="#000" font-size="${tickFont}" text-anchor="end">`)
     for (const v of ticks) out.push(`<text x="${L - 24}" y="${(sy(v, 0) + tickFont * 0.35).toFixed(2)}">${fmtNum(v, d, comma)}</text>`)
     out.push('</g>')
-    out.push(`<text transform="translate(${labelFont + 2},${T + ph / 2}) rotate(-90)" text-anchor="middle" font-size="${labelFont}" fill="#000">${richLabel(`Current / ${fig.unit}`)}</text>`)
+    out.push(drag('ylabel', `<text transform="translate(${labelFont + 2},${T + ph / 2}) rotate(-90)" text-anchor="middle" font-size="${labelFont}" fill="#000">${richLabel(`Current / ${fig.unit}`)}</text>`))
   } else {
     const bars = stacked && fig.ownScale ? bands.map((b, k) => ({ b, v: scaleVals[k] })) : stacked ? bands.map((b) => ({ b, v: scaleVals[0] })) : [{ b: bands[0], v: scaleVals[0] }]
-    for (const { b, v } of bars) {
+    bars.forEach(({ b, v }, k) => {
       const len = (v / (b.b - b.a)) * b.h
       const cy = b.top + b.h / 2
       const x = fig.scaleBarPos === 'left' ? L - 12 : L + pw + R - 14
       const y1 = cy - len / 2
       const y2 = cy + len / 2
-      out.push(`<g stroke="#000" stroke-width="${aw * 0.8}"><line x1="${x}" y1="${y1.toFixed(2)}" x2="${x}" y2="${y2.toFixed(2)}"/><line x1="${x - 7}" y1="${y1.toFixed(2)}" x2="${x + 7}" y2="${y1.toFixed(2)}"/><line x1="${x - 7}" y1="${y2.toFixed(2)}" x2="${x + 7}" y2="${y2.toFixed(2)}"/></g>`)
-      out.push(`<text x="${x - 12}" y="${(cy + tickFont * 0.35).toFixed(2)}" text-anchor="end" font-size="${tickFont}" fill="#000">${esc(barLabel(v))}</text>`)
-    }
+      out.push(
+        drag(
+          `bar${k}`,
+          `<g stroke="#000" stroke-width="${aw * 0.8}"><line x1="${x}" y1="${y1.toFixed(2)}" x2="${x}" y2="${y2.toFixed(2)}"/><line x1="${x - 7}" y1="${y1.toFixed(2)}" x2="${x + 7}" y2="${y1.toFixed(2)}"/><line x1="${x - 7}" y1="${y2.toFixed(2)}" x2="${x + 7}" y2="${y2.toFixed(2)}"/></g>` +
+            `<text x="${x - 12}" y="${(cy + tickFont * 0.35).toFixed(2)}" text-anchor="end" font-size="${tickFont}" fill="#000">${esc(barLabel(v))}</text>`,
+        ),
+      )
+    })
   }
 
   // E½-Linien
-  for (const m of fig.markers) {
-    if (m.E < ax.min || m.E > ax.max) continue
-    const x = sx(m.E)
-    out.push(`<line x1="${x.toFixed(2)}" y1="${T}" x2="${x.toFixed(2)}" y2="${T + ph}" stroke="#000" stroke-width="${aw * 0.75}" stroke-dasharray="${aw * 0.8} ${aw * 2.6}" stroke-linecap="round"/>`)
-    out.push(`<text x="${(x - 6).toFixed(2)}" y="${T - 6}" text-anchor="end" font-size="${tickFont * 1.05}" fill="#000">${esc(m.text?.trim() || fmtNum(m.E, 2, comma))}</text>`)
+  for (const m of marks) {
+    const top = T - m.row * rowH // Linie reicht bis zu ihrer Beschriftung
+    out.push(`<line x1="${m.x.toFixed(2)}" y1="${top}" x2="${m.x.toFixed(2)}" y2="${T + ph}" stroke="#000" stroke-width="${aw * 0.75}" stroke-dasharray="${aw * 0.8} ${aw * 2.6}" stroke-linecap="round"/>`)
+    out.push(drag(m.key, `<text x="${(m.right ? m.x + 6 : m.x - 6).toFixed(2)}" y="${top - 6}" text-anchor="${m.right ? 'start' : 'end'}" font-size="${mf}" fill="#000">${esc(m.text)}</text>`))
   }
 
   // Kurven
@@ -292,7 +311,7 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
     const y = Math.min(T + (stacked ? bandH : ph) - 6, yS + 32)
     const len = 60
     const x1 = x0 + dir * len
-    out.push(`<g stroke="#000" stroke-width="${aw * 0.75}" fill="#000"><line x1="${x0.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x1 - dir * 12).toFixed(2)}" y2="${y.toFixed(2)}"/><polygon stroke="none" points="${x1.toFixed(2)},${y.toFixed(2)} ${(x1 - dir * 18).toFixed(2)},${(y - 6).toFixed(2)} ${(x1 - dir * 18).toFixed(2)},${(y + 6).toFixed(2)}"/></g>`)
+    out.push(drag('arrow', `<g stroke="#000" stroke-width="${aw * 0.75}" fill="#000"><line x1="${x0.toFixed(2)}" y1="${y.toFixed(2)}" x2="${(x1 - dir * 12).toFixed(2)}" y2="${y.toFixed(2)}"/><polygon stroke="none" points="${x1.toFixed(2)},${y.toFixed(2)} ${(x1 - dir * 18).toFixed(2)},${(y - 6).toFixed(2)} ${(x1 - dir * 18).toFixed(2)},${(y + 6).toFixed(2)}"/></g>`))
   }
 
   // Legende
@@ -324,5 +343,30 @@ export function renderCvPlot(fig: CvFigure, traces: ResolvedTrace[], widthCm: nu
   return { svg: out.join(''), area: { L, T, pw, ph }, x: ax, autoScale }
 }
 
+/** Schlüssel einer Linienbeschriftung in `offsets` (am Potential, damit Löschen anderer Linien nichts verschiebt) */
+export const markerKey = (E: number) => `m:${E.toFixed(4)}`
+
 /** Standard-Beschriftung der x-Achse */
 export const cvXLabel = (anyFc: boolean) => (anyFc ? 'Potential vs. Fc/Fc⁺ / V' : 'Potential / V')
+
+/** Ordnet Linienbeschriftungen kollisionsfrei an. Standard: links neben der Linie (Zeile 0, direkt über dem Plot).
+ *  Stößt eine Beschriftung an eine andere oder an eine Linie, die höher hinaufreicht, kommt sie eine Zeile höher.
+ *  Breite geschätzt (Arial/Helvetica ≈ 0,58 em je Zeichen). */
+export function layoutMarkers<M extends { x: number; text: string }>(items: M[], fontSize: number) {
+  const gap = fontSize * 0.4
+  const placed: (M & { row: number; right: boolean; a: number; b: number })[] = []
+  for (const it of [...items].sort((p, q) => p.x - q.x)) {
+    const w = it.text.length * fontSize * 0.58
+    const right = it.x - 6 - w < 0 // ganz links: rechts neben die Linie
+    const a = right ? it.x + 6 : it.x - 6 - w
+    const b = right ? it.x + 6 + w : it.x - 6
+    let row = 0
+    for (;; row++) {
+      const hitsLabel = placed.some((p) => p.row === row && a < p.b + gap && p.a < b + gap)
+      const hitsLine = placed.some((p) => p.row > row && p.x > a - gap && p.x < b + gap)
+      if (!hitsLabel && !hitsLine) break
+    }
+    placed.push({ ...it, row, right, a, b })
+  }
+  return placed
+}

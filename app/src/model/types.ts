@@ -477,6 +477,8 @@ export interface CvFigure {
   legend: CvLegendPos
   legendX?: number
   legendY?: number
+  /** von Hand verschobene Elemente (Beschriftungen, Maßstabsbalken, Pfeil, Achsentitel): Verschiebung in Diagramm-Einheiten */
+  offsets?: Record<string, { dx: number; dy: number }>
   decimalComma: boolean
   /** Strom mit umgekehrtem Vorzeichen zeichnen (US-Konvention: kathodisch nach oben) */
   invert: boolean

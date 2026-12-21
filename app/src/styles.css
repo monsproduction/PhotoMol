@@ -340,5 +340,7 @@ table.tbl.compact td, table.tbl.compact th { padding: 4px 6px; }
 .cv-fig-form h3 { margin: 16px 0 8px; font-size: 14px; }
 .cv-fig-form .row .field { min-width: 100px; }
 .cv-plot .pm-legend { cursor: move; }
+.cv-plot .pm-drag { cursor: move; pointer-events: bounding-box; }
+.cv-plot .pm-drag:hover, .cv-plot .pm-legend:hover { outline: 1px dashed #c96a2b; outline-offset: 2px; }
 @media (max-width: 1100px) { .cv-fig-grid { grid-template-columns: 1fr; } .cv-fig-preview { position: static; } }
 .update-banner { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }

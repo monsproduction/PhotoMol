@@ -18,7 +18,7 @@ import { actualConcM, branches, coupleFor, coupleRows, fcHalf, fcOf, findPeak, f
 import { demoCvExperiment, demoCvScans, demoDpvExperiment, demoDpvScans, simulateDpv, DEMO_FC_E0, DEMO_OX_E0, DEMO_RED_E0 } from '../src/model/cvDemo.ts'
 import { newCvExperiment, newCvFigure, newCvVersion } from '../src/model/factory.ts'
 import { checkAnyExperiment, checkCvExperiment } from '../src/model/validate.ts'
-import { CV_PALETTE, cvXLabel, niceBar, renderCvPlot, resolveTraces } from '../src/ui/cvPlot.ts'
+import { CV_PALETTE, cvXLabel, layoutMarkers, markerKey, niceBar, renderCvPlot, resolveTraces } from '../src/ui/cvPlot.ts'
 import { isCv, isDpv, isPhoto, type CvExperiment, type CvScan } from '../src/model/types.ts'
 import { uid } from '../src/model/util.ts'
 import { execFileSync } from 'node:child_process'
@@ -542,6 +542,32 @@ eq('kein Muster', parseFileName('notizen.txt'), null)
     })
     eq(`echte DPV-Dateien (${files.length}) lassen sich einlesen`, res.every(Boolean), true)
   } else console.log('     (DPV Messdaten/ fehlt oder ist leer – Test mit echten Dateien übersprungen)')
+}
+
+console.log('\n17. Abbildungen: Linienbeschriftungen ohne Überlappung, Elemente verschiebbar')
+{
+  // dicht liegende Peak-Linien wie im DPV-Beispiel (−1,90 / −1,39 / −1,28 / −0,14 / 0,08 / 1,54 V)
+  const Es = [-1.9, -1.39, -1.28, -0.14, 0.08, 1.54]
+  const sxT = (E: number) => 60 + ((E + 2.5) / 4) * 520
+  const lay = layoutMarkers(Es.map((E) => ({ x: sxT(E), text: fmtNum(E, 2, false) })), 22)
+  const overlap = lay.some((p, i) => lay.some((q, j) => i < j && p.row === q.row && p.a < q.b && q.a < p.b))
+  const crossed = lay.some((p) => lay.some((q) => q.row > p.row && q.x > p.a && q.x < p.b))
+  eq('Beschriftungen in einer Zeile überlappen nicht', overlap, false)
+  eq('keine höher reichende Linie läuft durch eine Beschriftung', crossed, false)
+  eq('dicht liegende Linien → weitere Zeile, einzelne bleiben unten', [lay.some((p) => p.row > 0), lay.find((p) => p.text === '1.54')?.row], [true, 0])
+  const e = demoDpvExperiment('AT')
+  const fig = newCvFigure('Peaks')
+  fig.traces = e.measurements.map((m) => ({ measId: m.id, scan: 1 }))
+  fig.markers = Es.map((E) => ({ E }))
+  const tr = resolveTraces(fig, e, [e])
+  const base = renderCvPlot(fig, tr, 8.5, cvXLabel(true))
+  eq('Abbildung mit vielen Linien ohne NaN, Plot rückt nach unten', [base.svg.includes('NaN'), base.area.T > renderCvPlot({ ...fig, markers: [{ E: 1.54 }] }, tr, 8.5, cvXLabel(true)).area.T], [false, true])
+  fig.offsets = { [markerKey(-1.28)]: { dx: 12.5, dy: -8 }, arrow: { dx: 30, dy: 0 }, bar0: { dx: 0, dy: 20 } }
+  const moved = renderCvPlot(fig, tr, 8.5, cvXLabel(true)).svg
+  eq('verschobene Elemente → translate im SVG', ['translate(12.5,-8)', 'translate(30,0)', 'translate(0,20)'].every((t) => moved.includes(t)), true)
+  e.figures = [fig, { ...fig, id: 'f2', offsets: { 'bad key!': { dx: 1, dy: 1 }, ok: { dx: 'x', dy: 1 }, xlabel: { dx: 9e9, dy: 0 } } as never }]
+  const back = checkCvExperiment(JSON.parse(JSON.stringify(e))).exp!
+  eq('Verschiebungen bleiben beim Speichern erhalten, ungültige fallen weg', [back.figures[0].offsets, back.figures[1].offsets], [fig.offsets, undefined])
 }
 
 console.log(`\n${n - fails}/${n} Prüfungen bestanden`)

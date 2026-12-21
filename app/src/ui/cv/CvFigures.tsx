@@ -123,8 +123,13 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
   const traces = resolveTraces(fig, exp, app.experiments)
   const anyFc = traces.some((t) => !t.hidden && !t.noFc)
   const mixedFc = anyFc && traces.some((t) => !t.hidden && !t.missing && t.noFc)
-  const [drag, setDrag] = useState<{ x: number; y: number } | null>(null)
-  const eff: CvFigure = drag ? { ...fig, legend: 'free', legendX: drag.x, legendY: drag.y } : fig
+  const [drag, setDrag] = useState<LiveDrag | null>(null)
+  const eff: CvFigure = !drag
+    ? fig
+    : drag.key === 'legend'
+      ? { ...fig, legend: 'free', legendX: drag.x, legendY: drag.y }
+      : { ...fig, offsets: { ...fig.offsets, [drag.key]: { dx: drag.x, dy: drag.y } } }
+  const moved = !!fig.offsets && Object.keys(fig.offsets).length > 0
   const res = renderCvPlot(eff, traces, widthCm, cvXLabel(anyFc))
   const size = svgSizeCm(res.svg)
   const fileBase = safeName(`${fullName(exp)}-${fig.title || 'CV'}`)
@@ -147,10 +152,38 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
             PNG
           </button>
         </div>
-        {fig.traces.length ? <LegendDragView res={res} widthCm={widthCm} onDrag={setDrag} onDrop={(p) => upd((f) => Object.assign(f, { legend: 'free', legendX: p.x, legendY: p.y }))} /> : <div className="empty small">Noch keine Kurven – rechts unter „Kurven“ hinzufügen.</div>}
+        {fig.traces.length ? <DragView
+            res={res}
+            widthCm={widthCm}
+            offsets={fig.offsets}
+            onDrag={setDrag}
+            onDrop={(d) =>
+              upd((f) => {
+                if (d.key === 'legend') Object.assign(f, { legend: 'free', legendX: d.x, legendY: d.y })
+                else f.offsets = { ...f.offsets, [d.key]: { dx: d.x, dy: d.y } }
+              })
+            }
+            onReset={(key) =>
+              upd((f) => {
+                if (!f.offsets) return
+                delete f.offsets[key]
+                if (!Object.keys(f.offsets).length) delete f.offsets
+              })
+            }
+          /> : <div className="empty small">Noch keine Kurven – rechts unter „Kurven“ hinzufügen.</div>}
         {mixedFc && <div className="msg warn">Nicht alle Kurven haben einen Ferrocen-Bezug – deren Potentiale sind wie gemessen.</div>}
         {traces.some((t) => t.missing) && <div className="msg warn">Eine Kurve verweist auf eine Messung, die es nicht mehr gibt.</div>}
-        <p className="small muted">Legende mit der Maus verschieben. Breite im Druck gilt für alle Abbildungen.</p>
+        <p className="small muted">
+          Legende, Linienbeschriftungen, Maßstabsbalken, Pfeil und Achsentitel mit der Maus verschieben; Doppelklick setzt ein Element zurück. Breite im Druck gilt für alle Abbildungen.
+          {moved && (
+            <>
+              {' '}
+              <button className="btn small" onClick={() => upd((f) => void delete f.offsets)}>
+                Alle verschobenen Elemente zurücksetzen
+              </button>
+            </>
+          )}
+        </p>
       </div>
 
       <div className="cv-fig-form">
@@ -457,10 +490,29 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
   )
 }
 
-/** SVG-Vorschau; die Legende lässt sich mit der Maus verschieben (gespeichert beim Loslassen) */
-function LegendDragView({ res, widthCm, onDrag, onDrop }: { res: CvPlotResult; widthCm: number; onDrag: (p: { x: number; y: number } | null) => void; onDrop: (p: { x: number; y: number }) => void }) {
+type LiveDrag = { key: string; x: number; y: number }
+
+/** SVG-Vorschau; Legende und alle `.pm-drag`-Elemente lassen sich mit der Maus verschieben (gespeichert beim Loslassen).
+ *  Legende: Lage relativ zur Plotfläche; andere Elemente: Verschiebung in Diagramm-Einheiten. */
+function DragView({
+  res,
+  widthCm,
+  offsets,
+  onDrag,
+  onDrop,
+  onReset,
+}: {
+  res: CvPlotResult
+  widthCm: number
+  offsets: CvFigure['offsets']
+  onDrag: (d: LiveDrag | null) => void
+  onDrop: (d: LiveDrag) => void
+  onReset: (key: string) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
-  const info = useRef<{ offX: number; offY: number; last: { x: number; y: number } | null } | null>(null)
+  const info = useRef<{ key: string; offX: number; offY: number; last: LiveDrag | null } | null>(null)
+  // Doppelklick selbst erkennen: wegen setPointerCapture landet das dblclick-Ereignis sonst am Rahmen, nicht am Element
+  const lastDown = useRef<{ key: string; t: number } | null>(null)
   const toSvg = (e: { clientX: number; clientY: number }) => {
     const svg = box.current?.querySelector('svg')
     const m = svg?.getScreenCTM()
@@ -468,6 +520,7 @@ function LegendDragView({ res, widthCm, onDrag, onDrop }: { res: CvPlotResult; w
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
     return { x: p.x, y: p.y }
   }
+  const r2 = (v: number) => Math.round(v * 100) / 100
   return (
     <div
       ref={box}
@@ -475,11 +528,27 @@ function LegendDragView({ res, widthCm, onDrag, onDrop }: { res: CvPlotResult; w
       style={{ '--k': widthCm / 8.5 } as React.CSSProperties}
       dangerouslySetInnerHTML={{ __html: res.svg }}
       onPointerDown={(e) => {
-        const g = (e.target as Element).closest?.('.pm-legend') as SVGGElement | null
+        const t = e.target as Element
         const p = toSvg(e)
-        if (!g || !p) return
-        const bb = g.getBBox()
-        info.current = { offX: p.x - (bb.x + 6), offY: p.y - (bb.y + 2), last: null }
+        if (!p) return
+        const el = t.closest?.('.pm-drag') as SVGGElement | null
+        const lg = el ? null : (t.closest?.('.pm-legend') as SVGGElement | null)
+        if (el) {
+          const key = el.dataset.key!
+          const now = performance.now()
+          if (lastDown.current?.key === key && now - lastDown.current.t < 450) {
+            lastDown.current = null
+            if (offsets?.[key]) onReset(key)
+            e.preventDefault()
+            return
+          }
+          lastDown.current = { key, t: now }
+          const o = offsets?.[key] ?? { dx: 0, dy: 0 }
+          info.current = { key, offX: p.x - o.dx, offY: p.y - o.dy, last: null }
+        } else if (lg) {
+          const bb = lg.getBBox()
+          info.current = { key: 'legend', offX: p.x - (bb.x + 6), offY: p.y - (bb.y + 2), last: null }
+        } else return
         ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
         e.preventDefault()
       }}
@@ -487,16 +556,19 @@ function LegendDragView({ res, widthCm, onDrag, onDrop }: { res: CvPlotResult; w
         const d = info.current
         const p = d && toSvg(e)
         if (!d || !p) return
-        const { L, T, pw, ph } = res.area
-        const cl = (v: number) => Math.min(1.05, Math.max(-0.15, v))
-        d.last = { x: cl((p.x - d.offX - L) / pw), y: cl((p.y - d.offY - T) / ph) }
+        if (d.key === 'legend') {
+          const { L, T, pw, ph } = res.area
+          const cl = (v: number) => Math.min(1.05, Math.max(-0.15, v))
+          d.last = { key: 'legend', x: cl((p.x - d.offX - L) / pw), y: cl((p.y - d.offY - T) / ph) }
+        } else d.last = { key: d.key, x: p.x - d.offX, y: p.y - d.offY }
         onDrag(d.last)
       }}
       onPointerUp={() => {
         const last = info.current?.last
         info.current = null
         onDrag(null)
-        if (last) onDrop({ x: Math.round(last.x * 1000) / 1000, y: Math.round(last.y * 1000) / 1000 })
+        if (!last) return
+        onDrop(last.key === 'legend' ? { key: 'legend', x: Math.round(last.x * 1000) / 1000, y: Math.round(last.y * 1000) / 1000 } : { key: last.key, x: r2(last.x), y: r2(last.y) })
       }}
     />
   )
