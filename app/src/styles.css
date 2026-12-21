@@ -310,6 +310,7 @@ mark.fill { background: #fff1b8; color: #6b4d00; border-radius: 3px; padding: 0 
 /* Experimenttypen */
 .kind-tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: #efece7; color: #5c574f; margin-right: 6px; letter-spacing: 0.3px; vertical-align: 1px; }
 .kind-tag.cv { background: #e3eefc; color: #1f4f96; }
+.kind-tag.dpv { background: #e6f4ea; color: #1e6b3a; }
 .kind-tag.photo { background: #fdf0e3; color: #9a4a0a; }
 .side .kind-tag { background: #3b4a63; color: #cfe0ff; font-size: 9.5px; }
 .menu-wrap { position: relative; display: inline-block; }

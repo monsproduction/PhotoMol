@@ -93,20 +93,20 @@ export function newExperiment(s: Settings, name = 'Neues-Experiment'): Experimen
   }
 }
 
-export function newCvExperiment(s: Settings, name = 'Neue-CV'): CvExperiment {
+export function newCvExperiment(s: Settings, name?: string, kind: 'cv' | 'dpv' = 'cv'): CvExperiment {
   const now = new Date().toISOString()
   return {
-    kind: 'cv',
+    kind,
     id: uid(),
     prefix: s.defaults.prefix,
-    name,
+    name: name ?? (kind === 'dpv' ? 'Neue-DPV' : 'Neue-CV'),
     version: 1,
     created: now,
     updated: now,
     question: '',
     notes: '',
     results: '',
-    params: { solvent: 'MeCN', electrolyte: 'TBAPF6', electrolyteConcM: 0.1, electrolyteMw: 387.43, compound: '', compoundConcMM: 1, scanRate: 100, setup: '' },
+    params: { solvent: 'MeCN', electrolyte: 'TBAPF6', electrolyteConcM: 0.1, electrolyteMw: 387.43, compound: '', compoundConcMM: 1, ...(kind === 'cv' ? { scanRate: 100 } : {}), setup: '' },
     measurements: [],
     peaks: [],
     ferrocene: {},

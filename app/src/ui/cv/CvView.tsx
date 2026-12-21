@@ -1,4 +1,4 @@
-// CV-Experiment: Schritte Angaben → Messdaten → Ferrocen → Peaks → Abbildungen
+// CV- und DPV-Experiment: Schritte Angaben → Messdaten → Ferrocen → Peaks → Abbildungen
 import { useState } from 'react'
 import type { CvExperiment, CvMeasurement } from '../../model/types.ts'
 import { actualConcM, fcOf, fmtNum, labelFromFile, paramWarnings, parseCvText, targetMassMg } from '../../model/cv.ts'
@@ -57,7 +57,7 @@ export function CvView({ exp, step }: { exp: CvExperiment; step: string }) {
   return (
     <div>
       <div className="exp-head">
-        <span className="kind-tag cv">CV</span>
+        <span className={`kind-tag ${exp.kind}`}>{exp.kind.toUpperCase()}</span>
         <span className="name">{fullName(exp)}</span>
         <span className={`badge ${st.cls}`}>{st.text}</span>
         <span className="spacer" />
@@ -108,8 +108,10 @@ function CvSetupStep({ exp }: CvStepProps) {
   const set = (fn: (e: CvExperiment) => void) => setCv(exp, fn)
   const siblings = app.experiments.filter((e) => e.prefix === exp.prefix && e.name === exp.name && e.id !== exp.id)
   const clash = siblings.some((e) => e.version === exp.version)
+  const dpv = exp.kind === 'dpv'
   const detRate = exp.measurements.find((m) => m.detectedScanRate)?.detectedScanRate
   const detStep = exp.measurements.find((m) => m.detectedStepMV)?.detectedStepMV
+  const detInterval = exp.measurements.find((m) => m.detectedIntervalS)?.detectedIntervalS
 
   const row = (what: 'electrolyte' | 'compound') => {
     const isE = what === 'electrolyte'
@@ -227,21 +229,40 @@ function CvSetupStep({ exp }: CvStepProps) {
       </Panel>
 
       <Panel title="Messung" hint="leer = Wert aus der Messdatei">
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <label className="field">
-            Scan rate / mV·s⁻¹
-            <Num value={p.scanRate} placeholder={detRate ? String(detRate) : '100'} onChange={(v) => set((x) => void (x.params.scanRate = v))} />
-          </label>
+        <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          {!dpv && (
+            <label className="field">
+              Scan rate / mV·s⁻¹
+              <Num value={p.scanRate} placeholder={detRate ? String(detRate) : '100'} onChange={(v) => set((x) => void (x.params.scanRate = v))} />
+            </label>
+          )}
           <label className="field">
             Step / mV
-            <Num value={p.stepMV} placeholder={detStep ? String(detStep) : '2.44'} onChange={(v) => set((x) => void (x.params.stepMV = v))} />
+            <Num value={p.stepMV} placeholder={detStep ? String(detStep) : dpv ? '5' : '2.44'} onChange={(v) => set((x) => void (x.params.stepMV = v))} />
           </label>
-          <label className="field grow">
+          {dpv && (
+            <>
+              <label className="field" title="Pulshöhe">
+                Modulation amplitude / mV
+                <Num value={p.modAmpMV} placeholder="25" onChange={(v) => set((x) => void (x.params.modAmpMV = v))} />
+              </label>
+              <label className="field" title="Pulsdauer">
+                Modulation time / s
+                <Num value={p.modTimeS} placeholder="0.05" onChange={(v) => set((x) => void (x.params.modTimeS = v))} />
+              </label>
+              <label className="field" title="Zeit pro Schritt">
+                Interval time / s
+                <Num value={p.intervalS} placeholder={detInterval ? String(detInterval) : '0.5'} onChange={(v) => set((x) => void (x.params.intervalS = v))} />
+              </label>
+            </>
+          )}
+          <label className="field grow" style={{ minWidth: 260 }}>
             Aufbau (Arbeits-, Gegen-, Referenzelektrode, Gerät …)
             <input value={p.setup} placeholder="z. B. GC-Arbeitselektrode, Pt-Draht, Ag-Draht (Pseudoreferenz), Autolab" onChange={(e) => set((x) => void (x.params.setup = e.target.value))} />
           </label>
         </div>
-        <Messages items={paramWarnings(p, exp.measurements)} />
+        {dpv && p.stepMV && p.intervalS ? <p className="small muted">Effektiver Vorschub: {fmtSig(p.stepMV / p.intervalS, 3)} mV/s (Step / Interval time)</p> : null}
+        <Messages items={paramWarnings(p, exp.measurements, dpv)} />
         <label className="field" style={{ marginTop: 12 }}>
           Notizen
           <textarea value={exp.notes} onChange={(e) => set((x) => void (x.notes = e.target.value))} />
@@ -260,6 +281,7 @@ interface LogEntry {
 }
 
 function CvDataStep({ exp }: CvStepProps) {
+  const dpv = exp.kind === 'dpv'
   const [over, setOver] = useState(false)
   const [log, setLog] = useState<LogEntry[]>([])
   const [sel, setSel] = useState<string | null>(null)
@@ -277,8 +299,9 @@ function CvDataStep({ exp }: CvStepProps) {
       try {
         const r = parseCvText(await f.text())
         const nPts = r.scans.reduce((a, s) => a + s.E.length, 0)
-        added.push({ id: uid(), file: f.name, label: labelFromFile(f.name), scans: r.scans, detectedScanRate: r.scanRate, detectedStepMV: r.stepMV, note: '' })
-        out.push({ file: f.name, kind: 'ok', msg: `${r.scans.length} Scan${r.scans.length === 1 ? '' : 's'}, ${nPts} Punkte${r.scanRate ? `, ${r.scanRate} mV/s` : ''} (${r.columns})` })
+        added.push({ id: uid(), file: f.name, label: labelFromFile(f.name), scans: r.scans, ...(dpv ? { detectedIntervalS: r.intervalS } : { detectedScanRate: r.scanRate }), detectedStepMV: r.stepMV, note: '' })
+        const info = dpv ? (r.stepMV ? `, Step ${r.stepMV} mV` : '') + (r.intervalS ? `, Intervall ${r.intervalS} s` : '') : r.scanRate ? `, ${r.scanRate} mV/s` : ''
+        out.push({ file: f.name, kind: 'ok', msg: `${r.scans.length} Scan${r.scans.length === 1 ? '' : 's'}, ${nPts} Punkte${info} (${r.columns})` })
       } catch (e) {
         out.push({ file: f.name, kind: 'err', msg: e instanceof Error ? e.message : String(e) })
       }
@@ -297,8 +320,10 @@ function CvDataStep({ exp }: CvStepProps) {
         }
         const rate = added.find((m) => m.detectedScanRate)?.detectedScanRate
         const step = added.find((m) => m.detectedStepMV)?.detectedStepMV
-        if (rate && !x.params.scanRate) x.params.scanRate = rate
+        const interval = added.find((m) => m.detectedIntervalS)?.detectedIntervalS
+        if (rate && !x.params.scanRate && !dpv) x.params.scanRate = rate
         if (step && !x.params.stepMV) x.params.stepMV = step
+        if (interval && !x.params.intervalS && dpv) x.params.intervalS = interval
       })
     setLog(out)
     if (added.length) {
@@ -320,7 +345,7 @@ function CvDataStep({ exp }: CvStepProps) {
 
   return (
     <div className="col">
-      <Panel title="Messdateien einlesen" hint="Textexport des Potentiostaten (z. B. NOVA: Potential, Strom, Scan; Semikolon, Dezimalkomma)">
+      <Panel title="Messdateien einlesen" hint={dpv ? 'Textexport des Potentiostaten (z. B. NOVA: Potential und Differenzstrom δI; Semikolon, Dezimalkomma)' : 'Textexport des Potentiostaten (z. B. NOVA: Potential, Strom, Scan; Semikolon, Dezimalkomma)'}>
         <div
           className={`drop ${over ? 'over' : ''}`}
           onDragOver={(e) => {
@@ -350,7 +375,7 @@ function CvDataStep({ exp }: CvStepProps) {
             />
           </label>
           <div className="small" style={{ marginTop: 8 }}>
-            Eine Datei = eine Messung (z. B. ox, red, mit Ferrocen). Gleicher Dateiname erneut = Messung wird ersetzt.
+            Eine Datei = eine Messung (z. B. {dpv ? 'oxidativ, reduktiv, Ferrocen' : 'ox, red, mit Ferrocen'}). Gleicher Dateiname erneut = Messung wird ersetzt.
           </div>
         </div>
         {log.map((l, i) => (
@@ -370,7 +395,7 @@ function CvDataStep({ exp }: CvStepProps) {
                   <th>Datei</th>
                   <th className="num">Scans</th>
                   <th className="num">Bereich (gemessen)</th>
-                  <th className="num">Scan rate</th>
+                  <th className="num">{dpv ? 'Intervall' : 'Scan rate'}</th>
                   <th className="num">Step</th>
                   <th />
                 </tr>
@@ -389,7 +414,7 @@ function CvDataStep({ exp }: CvStepProps) {
                     <td className="small muted mono">{m.file}</td>
                     <td className="num">{m.scans.length}</td>
                     <td className="num nowrap">{range(m)}</td>
-                    <td className="num nowrap">{m.detectedScanRate ? `${m.detectedScanRate} mV/s` : '–'}</td>
+                    <td className="num nowrap">{dpv ? (m.detectedIntervalS ? `${m.detectedIntervalS} s` : '–') : m.detectedScanRate ? `${m.detectedScanRate} mV/s` : '–'}</td>
                     <td className="num nowrap">{m.detectedStepMV ? `${m.detectedStepMV} mV` : '–'}</td>
                     <td className="right">
                       <button

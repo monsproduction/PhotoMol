@@ -1,4 +1,4 @@
-// Cyclovoltammetrie: Dateien einlesen, Peaks finden, auf Ferrocen beziehen. Ohne Oberfläche (auch für Tests).
+// Cyclovoltammetrie und DPV: Dateien einlesen, Peaks finden, auf Ferrocen beziehen. Ohne Oberfläche (auch für Tests).
 import type { CvExperiment, CvFerrocene, CvMeasurement, CvParams, CvPeak, CvScan } from './types.ts'
 
 // ---------- Einlesen ----------
@@ -9,6 +9,8 @@ export interface CvParsed {
   scanRate?: number
   /** erkannte Schrittweite / mV */
   stepMV?: number
+  /** erkannter Zeitabstand zweier Punkte / s (bei DPV = Intervallzeit) */
+  intervalS?: number
   /** welche Spalten genommen wurden (für die Meldung) */
   columns: string
 }
@@ -37,6 +39,7 @@ function median(xs: number[]): number | undefined {
  * Textdatei eines Potentiostaten lesen. Erkannt werden:
  *  – Metrohm Autolab / NOVA-Export: „Potential applied (V);Time (s);WE(1).Current (A);WE(1).Potential (V);Scan;…“
  *    (Semikolon, Dezimalkomma). WE(1).Potential wird genommen, wenn gefüllt, sonst Potential applied.
+ *  – DPV/SWV: gibt es neben dem Strom eine Differenzstrom-Spalte (δ, delta, diff, „ΔI“), wird diese genommen.
  *  – allgemein: Spalten mit Kopfzeile (Potential/E, Strom/Current/I, optional Scan/Cycle, Time) oder ohne Kopfzeile
  *    (1. Spalte Potential in V, 2. Spalte Strom in A). Trennzeichen ; Tab oder Komma.
  * Wirft einen Fehler mit verständlicher Meldung, wenn nichts Brauchbares darin steht.
@@ -73,9 +76,11 @@ export function parseCvText(text: string): CvParsed {
     const applied = find(/potential applied/i)
     const anyE = find(/potential|^E\s*\(|^E$|^U\s*\(|voltage|^Ewe/i)
     eCol = filled(we) ? we : filled(applied) ? applied : anyE
-    iCol = find(/current|^I\s*\(|^I$|^<I>/i)
+    const diff = H.findIndex((h, k) => /δ|delta|diff|Δ\s*I|dI\b/i.test(h) && /current|strom|^Δ\s*I|^dI|\(\s*[mµunp]?A\s*\)/i.test(h) && filled(k))
+    iCol = diff >= 0 ? diff : find(/current|^I\s*\(|^I$|^<I>/i)
     sCol = find(/^(scan|cycle|cycle number|zyklus)\b/i)
-    tCol = find(/^time|^t\s*\(|zeit/i)
+    // „Time (s)“, NOVA-DPV „Base.Time (s)“
+    tCol = find(/^time|\.time\b|^t\s*\(|zeit/i)
     if (eCol < 0 || iCol < 0)
       throw new Error(`Keine Spalten für Potential und Strom gefunden (Kopfzeile: ${H.slice(0, 6).join(' | ').slice(0, 120)}).`)
     eF = UNIT_V[unitOf(H[eCol])] ?? 1
@@ -86,6 +91,7 @@ export function parseCvText(text: string): CvParsed {
   const byScan = new Map<number, CvScan>()
   const dEdt: number[] = []
   const dE: number[] = []
+  const dt: number[] = []
   let prev: { e: number; t: number; s: number } | null = null
   for (const r of rows) {
     const e = num(r[eCol]) * eF
@@ -100,7 +106,10 @@ export function parseCvText(text: string): CvParsed {
     if (prev && prev.s === s) {
       const de = Math.abs(e - prev.e)
       if (de > 0) dE.push(de)
-      if (Number.isFinite(t) && t > prev.t) dEdt.push(de / (t - prev.t))
+      if (Number.isFinite(t) && t > prev.t) {
+        dEdt.push(de / (t - prev.t))
+        dt.push(t - prev.t)
+      }
     }
     prev = { e, t, s }
   }
@@ -108,18 +117,20 @@ export function parseCvText(text: string): CvParsed {
   if (!scans.length) throw new Error('Keine Messwerte gefunden (erwartet: Potential und Strom als Zahlen).')
   const rate = median(dEdt)
   const step = median(dE)
+  const interval = median(dt)
   return {
     scans,
     scanRate: rate !== undefined ? Number((rate * 1000).toPrecision(3)) : undefined,
     stepMV: step !== undefined ? Number((step * 1000).toPrecision(3)) : undefined,
+    intervalS: interval !== undefined ? Number(interval.toPrecision(3)) : undefined,
     columns,
   }
 }
 
-/** Anzeigename aus dem Dateinamen: „AT-109-CV-ox-2.txt“ → „ox-2“ (Teil nach „CV-“), sonst Name ohne Endung */
+/** Anzeigename aus dem Dateinamen: „AT-109-CV-ox-2.txt“ → „ox-2“ (Teil nach „CV-“ bzw. „DPV-“), sonst Name ohne Endung */
 export function labelFromFile(file: string): string {
   const stem = file.replace(/\.[^.]+$/, '')
-  const m = /(?:^|[-_ ])CV[-_ ]+(.+)$/i.exec(stem)
+  const m = /(?:^|[-_ ])(?:CV|DPV|SWV)[-_ ]+(.+)$/i.exec(stem)
   return (m ? m[1] : stem).trim() || stem
 }
 
@@ -190,8 +201,28 @@ export function findPeak(scan: CvScan, nearIdx: number, kind?: 'ox' | 'red', win
   const sign = k === 'ox' ? 1 : -1
   const sm = smoothBranch(I, b)
   const val = (i: number) => sign * sm.get(i)!
+  // Fenster um den Klick (auf dem Ast)
+  const w: number[] = []
+  for (let i = b.start; i <= b.end; i++) if (Math.abs(E[i] - E[n]) <= win) w.push(i)
+  if (!w.length) w.push(n)
+  // 1. Wahl: deutlicher lokaler Peak im Fenster (sonst gewinnt bei dicht liegenden Peaks die Flanke des größeren
+  //    Nachbarn am Fensterrand). Deutlich = Prominenz ≥ 10 % der Spannweite im Fenster oder ≥ 1,5 × Rauschen
+  //    (mittlere Abweichung der Messwerte von der geglätteten Kurve auf dem Ast) – so zählen auch flache Schultern.
+  const vals = w.map(val)
+  const range = Math.max(...vals) - Math.min(...vals)
+  const dev: number[] = []
+  for (let i = b.start; i <= b.end; i++) dev.push(Math.abs(I[i] - sm.get(i)!))
+  dev.sort((x, y) => x - y)
+  const noise = dev.length ? dev[dev.length >> 1] : 0
+  let local = -1
+  for (let k = 1; k < w.length - 1; k++) {
+    if (!(vals[k] >= vals[k - 1] && vals[k] >= vals[k + 1])) continue
+    const prom = vals[k] - Math.max(Math.min(...vals.slice(0, k)), Math.min(...vals.slice(k + 1)))
+    if (prom > 0 && (prom >= 0.1 * range || prom >= 1.5 * noise) && (local < 0 || vals[k] > vals[local])) local = k
+  }
+  if (local >= 0) return { idx: w[local], kind: k }
   let best = n
-  for (let i = b.start; i <= b.end; i++) if (Math.abs(E[i] - E[n]) <= win && val(i) > val(best)) best = i
+  for (const i of w) if (val(i) > val(best)) best = i
   // bergauf weiter, solange der Strom steigt (Peak liegt außerhalb des Fensters)
   for (const step of [1, -1]) {
     let i = best
@@ -232,19 +263,66 @@ export interface FcResult {
   manual: boolean
 }
 
-export function fcHalf(fc: CvFerrocene, meas: CvMeasurement[]): FcResult | null {
+/**
+ * Bezugspotential Ferrocen. CV: Mittel aus Ox.- und Red.-Peak (beide nötig).
+ * DPV (single = true): ein Peak genügt (Peakpotential); sind beide gepickt (Hin- und Rückscan), ihr Mittel.
+ */
+export function fcHalf(fc: CvFerrocene, meas: CvMeasurement[], single = false): FcResult | null {
   if (fc.useManual) return fc.manualV !== undefined && Number.isFinite(fc.manualV) ? { half: fc.manualV, manual: true } : null
   const m = meas.find((x) => x.id === fc.measId)
   const sc = m?.scans.find((s) => s.no === fc.scan)
-  if (!sc || fc.oxIdx === undefined || fc.redIdx === undefined) return null
-  const Epa = sc.E[fc.oxIdx]
-  const Epc = sc.E[fc.redIdx]
-  if (!Number.isFinite(Epa) || !Number.isFinite(Epc)) return null
-  return { half: (Epa + Epc) / 2, dEp: Math.abs(Epa - Epc), Epa, Epc, manual: false }
+  if (!sc) return null
+  const Epa = fc.oxIdx !== undefined ? sc.E[fc.oxIdx] : undefined
+  const Epc = fc.redIdx !== undefined ? sc.E[fc.redIdx] : undefined
+  const okA = Epa !== undefined && Number.isFinite(Epa)
+  const okC = Epc !== undefined && Number.isFinite(Epc)
+  if (okA && okC) return { half: (Epa + Epc) / 2, dEp: Math.abs(Epa - Epc), Epa, Epc, manual: false }
+  if (single && okA) return { half: Epa, Epa, manual: false }
+  if (single && okC) return { half: Epc, Epc, manual: false }
+  return null
 }
 
-/** E½(Fc) des Experiments oder null */
-export const fcOf = (e: CvExperiment) => fcHalf(e.ferrocene, e.measurements)
+/** DPV: Verschiebung Peak → E½ (+ΔE/2 bei Oxidation, −ΔE/2 bei Reduktion) / V, wenn eingeschaltet; sonst 0 */
+export function dpvShift(e: CvExperiment, kind: 'ox' | 'red'): number {
+  if (e.kind !== 'dpv' || !e.params.halfCorr || !e.params.modAmpMV) return 0
+  return ((kind === 'ox' ? 1 : -1) * e.params.modAmpMV) / 2000
+}
+
+/** Ferrocen-Bezug des Experiments (CV: E½; DPV: Peakpotential, ggf. auf E½ umgerechnet) oder null */
+export function fcOf(e: CvExperiment): FcResult | null {
+  const r = fcHalf(e.ferrocene, e.measurements, e.kind === 'dpv')
+  if (!r || r.manual || e.kind !== 'dpv') return r
+  const a = r.Epa !== undefined ? r.Epa + dpvShift(e, 'ox') : undefined
+  const c = r.Epc !== undefined ? r.Epc + dpvShift(e, 'red') : undefined
+  return { ...r, half: a !== undefined && c !== undefined ? (a + c) / 2 : (a ?? c)! }
+}
+
+// ---------- DPV: einzelne Peaks ----------
+
+export interface PeakRow {
+  id: string
+  measId: string
+  scan: number
+  kind: 'ox' | 'red'
+  /** Peakpotential gegen Fc/Fc⁺ (bzw. gemessen) / V – bei eingeschalteter Umrechnung E½ */
+  E: number
+  /** Lage des Peaks in der Abbildung (Ep − Bezug) / V */
+  Eplot: number
+  /** Peakstrom / A */
+  I: number
+}
+
+/** alle Peaks einzeln (DPV), Potentiale um den Fc-Bezug verschoben; sortiert nach Messung, Scan, Potential */
+export function peakRows(e: CvExperiment, ref: number): PeakRow[] {
+  const out: PeakRow[] = []
+  for (const p of e.peaks) {
+    const sc = e.measurements.find((x) => x.id === p.measId)?.scans.find((s) => s.no === p.scan)
+    if (!sc || p.idx < 0 || p.idx >= sc.E.length) continue
+    out.push({ id: p.id, measId: p.measId, scan: p.scan, kind: p.kind, E: sc.E[p.idx] + dpvShift(e, p.kind) - ref, Eplot: sc.E[p.idx] - ref, I: sc.I[p.idx] })
+  }
+  const order = new Map(e.measurements.map((m, i) => [m.id, i]))
+  return out.sort((a, b) => order.get(a.measId)! - order.get(b.measId)! || a.scan - b.scan || a.E - b.E)
+}
 
 // ---------- Ergebnistabelle ----------
 
@@ -308,11 +386,14 @@ export function actualConcM(massMg: number | undefined, volMl: number | undefine
   return massMg / 1000 / mw / (volMl / 1000)
 }
 
-/** Hinweise zu den Angaben (Vorschub/Schrittweite passen nicht zur Datei …) */
-export function paramWarnings(p: CvParams, meas: CvMeasurement[]): string[] {
+/** Hinweise zu den Angaben (Vorschub/Schrittweite/Intervall passen nicht zur Datei …) */
+export function paramWarnings(p: CvParams, meas: CvMeasurement[], dpv = false): string[] {
   const w: string[] = []
+  if (dpv && p.modTimeS && p.intervalS && p.modTimeS >= p.intervalS) w.push('Die Modulationszeit muss kürzer sein als die Intervallzeit.')
   for (const m of meas) {
-    if (p.scanRate && m.detectedScanRate && Math.abs(m.detectedScanRate - p.scanRate) > 0.05 * p.scanRate)
+    if (dpv && p.intervalS && m.detectedIntervalS && Math.abs(m.detectedIntervalS - p.intervalS) > 0.1 * p.intervalS)
+      w.push(`„${m.label}“: Intervallzeit laut Datei ${m.detectedIntervalS} s, eingetragen sind ${p.intervalS} s.`)
+    if (!dpv && p.scanRate && m.detectedScanRate && Math.abs(m.detectedScanRate - p.scanRate) > 0.05 * p.scanRate)
       w.push(`„${m.label}“: laut Datei ${m.detectedScanRate} mV/s, eingetragen sind ${p.scanRate} mV/s.`)
     if (p.stepMV && m.detectedStepMV && Math.abs(m.detectedStepMV - p.stepMV) > 0.1 * p.stepMV)
       w.push(`„${m.label}“: Schrittweite laut Datei ${m.detectedStepMV} mV, eingetragen sind ${p.stepMV} mV.`)

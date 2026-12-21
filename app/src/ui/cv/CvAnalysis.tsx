@@ -1,7 +1,7 @@
 // Ferrocen-Bezug und Peak-Picking
 import { useState } from 'react'
 import type { CvExperiment, CvMeasurement, CvPeak } from '../../model/types.ts'
-import { coupleFor, coupleRows, CURRENT_FACTOR, currentUnit, fcOf, fmtNum, nudge, type CoupleRow } from '../../model/cv.ts'
+import { coupleFor, coupleRows, CURRENT_FACTOR, currentUnit, fcOf, fmtNum, nudge, peakRows, type CoupleRow, type PeakRow } from '../../model/cv.ts'
 import { uid } from '../../model/util.ts'
 import { go } from '../../App.tsx'
 import { copyText, Num, Panel } from '../common.tsx'
@@ -46,6 +46,8 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
   const meas = exp.measurements.find((m) => m.id === fc.measId) ?? guess
   const [scanSel, setScanSel] = useState<number | null>(null)
   const [active, setActive] = useState<'ox' | 'red' | null>(null)
+  const dpv = exp.kind === 'dpv'
+  const sym = dpv ? 'E(Fc)' : 'E½(Fc)'
   if (!meas) return <NoData exp={exp} />
   const scanNo = scanSel ?? (fc.measId === meas.id && fc.scan !== undefined ? fc.scan : defaultScan(meas))
   const scan = meas.scans.find((s) => s.no === scanNo) ?? meas.scans[0]
@@ -57,8 +59,8 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
       if (x.ferrocene.measId !== measId || x.ferrocene.scan !== sc) x.ferrocene = { measId, scan: sc, manualV: x.ferrocene.manualV, useManual: x.ferrocene.useManual }
     })
   const marks: PickMark[] = []
-  if (same && fc.oxIdx !== undefined) marks.push({ id: 'ox', scan: scan.no, idx: fc.oxIdx, kind: 'ox', text: `Epa ${fmtNum(scan.E[fc.oxIdx], 3)}`, active: active === 'ox' })
-  if (same && fc.redIdx !== undefined) marks.push({ id: 'red', scan: scan.no, idx: fc.redIdx, kind: 'red', text: `Epc ${fmtNum(scan.E[fc.redIdx], 3)}`, active: active === 'red' })
+  if (same && fc.oxIdx !== undefined) marks.push({ id: 'ox', scan: scan.no, idx: fc.oxIdx, kind: 'ox', text: `${dpv ? 'Ep' : 'Epa'} ${fmtNum(scan.E[fc.oxIdx], 3)}`, active: active === 'ox' })
+  if (same && fc.redIdx !== undefined) marks.push({ id: 'red', scan: scan.no, idx: fc.redIdx, kind: 'red', text: `${dpv ? 'Ep' : 'Epc'} ${fmtNum(scan.E[fc.redIdx], 3)}`, active: active === 'red' })
   const doNudge = (k: 'ox' | 'red', d: number) =>
     setCv(exp, (x) => {
       const key = k === 'ox' ? 'oxIdx' : 'redIdx'
@@ -68,7 +70,7 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
 
   return (
     <div className="col">
-      <Panel title="Ferrocen-Peaks picken" hint="E½(Fc) = (Epa + Epc) / 2 – danach werden alle Potentiale gegen Fc/Fc⁺ angegeben">
+      <Panel title={dpv ? 'Ferrocen-Peak picken' : 'Ferrocen-Peaks picken'} hint={dpv ? 'E(Fc) = Peakpotential (sind Hin- und Rückscan gepickt: Mittelwert) – danach werden alle Potentiale gegen Fc/Fc⁺ angegeben' : 'E½(Fc) = (Epa + Epc) / 2 – danach werden alle Potentiale gegen Fc/Fc⁺ angegeben'}>
         <div className="row" style={{ marginBottom: 10 }}>
           <span className="small muted">Messung mit Ferrocen:</span>
           <select
@@ -105,10 +107,16 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
             </>
           )}
         </div>
-        <ol className="small muted" style={{ margin: '0 0 8px 18px' }}>
-          <li>In die Nähe des Oxidationspeaks (oben, Hinlauf) fahren und klicken.</li>
-          <li>Dasselbe für den Reduktionspeak (unten, Rücklauf). Zum Feinjustieren Peak anklicken und Pfeiltasten ← → nutzen.</li>
-        </ol>
+        {dpv ? (
+          <p className="small muted" style={{ margin: '0 0 8px' }}>
+            In die Nähe des Ferrocen-Peaks fahren und klicken – das Programm springt zum Maximum (oxidativer Scan) bzw. Minimum (reduktiver Scan). Zum Feinjustieren Peak anklicken und Pfeiltasten ← → nutzen.
+          </p>
+        ) : (
+          <ol className="small muted" style={{ margin: '0 0 8px 18px' }}>
+            <li>In die Nähe des Oxidationspeaks (oben, Hinlauf) fahren und klicken.</li>
+            <li>Dasselbe für den Reduktionspeak (unten, Rücklauf). Zum Feinjustieren Peak anklicken und Pfeiltasten ← → nutzen.</li>
+          </ol>
+        )}
         <CvPicker
           traces={[{ scan, color: '#000', label: `${meas.label}, ${scan.no}. Scan` }]}
           refV={0}
@@ -132,21 +140,27 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
         {res && !res.manual ? (
           <div className="cv-result">
             <div className="big">
-              E½(Fc) = <b>{fmtNum(res.half, 3)} V</b> <span className="muted small">(gemessene Skala)</span>
+              {sym} = <b>{fmtNum(res.half, 3)} V</b> <span className="muted small">(gemessene Skala{dpv && exp.params.halfCorr && exp.params.modAmpMV ? ', auf E½ umgerechnet' : ''})</span>
             </div>
             <div className="row small">
-              <span className="chip">
-                Epa <b>{fmtNum(res.Epa!, 3)} V</b>
-              </span>
-              <span className="chip">
-                Epc <b>{fmtNum(res.Epc!, 3)} V</b>
-              </span>
-              <span className="chip">
-                ΔEp <b>{Math.round(res.dEp! * 1000)} mV</b>
-              </span>
-              {(['ox', 'red'] as const).map((k) => (
+              {res.Epa !== undefined && (
+                <span className="chip">
+                  {dpv ? 'Ep (oxidativ)' : 'Epa'} <b>{fmtNum(res.Epa, 3)} V</b>
+                </span>
+              )}
+              {res.Epc !== undefined && (
+                <span className="chip">
+                  {dpv ? 'Ep (reduktiv)' : 'Epc'} <b>{fmtNum(res.Epc, 3)} V</b>
+                </span>
+              )}
+              {!dpv && (
+                <span className="chip">
+                  ΔEp <b>{Math.round(res.dEp! * 1000)} mV</b>
+                </span>
+              )}
+              {(['ox', 'red'] as const).filter((k) => (k === 'ox' ? res.Epa : res.Epc) !== undefined).map((k) => (
                 <span key={k} className="row" style={{ gap: 2 }}>
-                  {k === 'ox' ? 'Epa' : 'Epc'}:
+                  {dpv ? (k === 'ox' ? 'Ep ox' : 'Ep red') : k === 'ox' ? 'Epa' : 'Epc'}:
                   <button className="btn small" title="einen Punkt nach links" onClick={() => doNudge(k, -1)}>
                     ◀
                   </button>
@@ -156,25 +170,26 @@ export function CvFerroceneStep({ exp }: CvStepProps) {
                 </span>
               ))}
             </div>
-            {res.dEp! > 0.1 && <div className="msg warn">ΔEp ist größer als 100 mV (reversibel ideal ≈ 59 mV). Richtige Peaks gepickt? Sonst Widerstand/Elektrode prüfen.</div>}
-            {res.Epa! < res.Epc! && <div className="msg warn">Der Oxidationspeak liegt bei kleinerem Potential als der Reduktionspeak – vertauscht?</div>}
+            {!dpv && res.dEp! > 0.1 && <div className="msg warn">ΔEp ist größer als 100 mV (reversibel ideal ≈ 59 mV). Richtige Peaks gepickt? Sonst Widerstand/Elektrode prüfen.</div>}
+            {!dpv && res.Epa! < res.Epc! && <div className="msg warn">Der Oxidationspeak liegt bei kleinerem Potential als der Reduktionspeak – vertauscht?</div>}
           </div>
         ) : res?.manual ? (
           <div className="big">
-            E½(Fc) = <b>{fmtNum(res.half, 3)} V</b> <span className="muted small">(von Hand eingegeben)</span>
+            {sym} = <b>{fmtNum(res.half, 3)} V</b> <span className="muted small">(von Hand eingegeben)</span>
           </div>
         ) : (
-          <div className="msg info">{same && (fc.oxIdx !== undefined || fc.redIdx !== undefined) ? `Noch den ${fc.oxIdx === undefined ? 'Oxidationspeak (Epa)' : 'Reduktionspeak (Epc)'} picken.` : 'Noch keine Ferrocen-Peaks gepickt.'}</div>
+          <div className="msg info">{dpv ? 'Noch kein Ferrocen-Peak gepickt.' : same && (fc.oxIdx !== undefined || fc.redIdx !== undefined) ? `Noch den ${fc.oxIdx === undefined ? 'Oxidationspeak (Epa)' : 'Reduktionspeak (Epc)'} picken.` : 'Noch keine Ferrocen-Peaks gepickt.'}</div>
         )}
         <div className="row" style={{ marginTop: 12 }}>
           <label className="check">
             <input type="checkbox" checked={!!fc.useManual} onChange={(e) => setCv(exp, (x) => void (x.ferrocene.useManual = e.target.checked))} />
-            E½(Fc) von Hand eingeben (z. B. aus einer anderen Messung):
+            {sym} von Hand eingeben (z. B. aus einer anderen Messung):
           </label>
           <Num value={fc.manualV} placeholder="V" disabled={!fc.useManual} onChange={(v) => setCv(exp, (x) => void (x.ferrocene.manualV = v))} />
           <span className="small muted">V</span>
         </div>
-        {res && <p className="small muted">Alle Potentiale in „Peaks“ und „Abbildungen“ werden jetzt als E − E½(Fc) angegeben, also gegen Fc/Fc⁺.</p>}
+        {res && <p className="small muted">Alle Potentiale in „Peaks“ und „Abbildungen“ werden jetzt als E − {sym} angegeben, also gegen Fc/Fc⁺.</p>}
+        {dpv && <HalfCorr exp={exp} />}
       </Panel>
     </div>
   )
@@ -190,6 +205,7 @@ export function CvPeaksStep({ exp }: CvStepProps) {
   if (!meas) return <NoData exp={exp} />
   const fc = fcOf(exp)
   const ref = fc?.half ?? 0
+  const dpv = exp.kind === 'dpv'
   const scans = scansSel[meas.id] ?? [defaultScan(meas)]
   const shown = meas.scans.filter((s) => scans.includes(s.no))
   const peaksHere = exp.peaks.filter((p) => p.measId === meas.id)
@@ -199,7 +215,7 @@ export function CvPeaksStep({ exp }: CvStepProps) {
 
   const marks: PickMark[] = peaksHere
     .filter((p) => scans.includes(p.scan))
-    .map((p) => ({ id: p.id, scan: p.scan, idx: p.idx, kind: p.kind, text: `${p.couple}${p.kind === 'ox' ? 'a' : 'c'}: ${fmtNum((Eof(p) ?? 0) - ref, 2)}`, active: p.id === active }))
+    .map((p) => ({ id: p.id, scan: p.scan, idx: p.idx, kind: p.kind, text: dpv ? fmtNum((Eof(p) ?? 0) - ref, 2) : `${p.couple}${p.kind === 'ox' ? 'a' : 'c'}: ${fmtNum((Eof(p) ?? 0) - ref, 2)}`, active: p.id === active }))
 
   const doNudge = (d: number) => {
     if (!act || !actScan) return
@@ -210,6 +226,8 @@ export function CvPeaksStep({ exp }: CvStepProps) {
   }
   const rows = coupleRows(exp, ref)
   const rowsHere = rows.filter((r) => r.measId === meas.id)
+  const prows = dpv ? peakRows(exp, ref) : []
+  const prowsHere = prows.filter((r) => r.measId === meas.id)
   const maxAbs = Math.max(1e-12, ...meas.scans.flatMap((s) => s.I.map(Math.abs)))
   const unit = currentUnit(maxAbs)
   const uf = CURRENT_FACTOR[unit]
@@ -234,7 +252,7 @@ export function CvPeaksStep({ exp }: CvStepProps) {
           </button>
         </div>
       )}
-      <Panel title="Peaks picken" hint={fc ? `Potentiale gegen Fc/Fc⁺ (E½(Fc) = ${fmtNum(fc.half, 3)} V gemessen)` : undefined}>
+      <Panel title="Peaks picken" hint={fc ? `Potentiale gegen Fc/Fc⁺ (${dpv ? 'E(Fc)' : 'E½(Fc)'} = ${fmtNum(fc.half, 3)} V gemessen)` : undefined}>
         <div className="row" style={{ marginBottom: 10 }}>
           <MeasTabs
             exp={exp}
@@ -290,6 +308,7 @@ export function CvPeaksStep({ exp }: CvStepProps) {
                 ▶
               </button>
             </span>
+            {!dpv && (
             <label className="row" style={{ gap: 4 }}>
               Paar
               <select value={act.couple} onChange={(e) => setCv(exp, (x) => void (x.peaks.find((y) => y.id === act.id)!.couple = Number(e.target.value)))}>
@@ -300,11 +319,12 @@ export function CvPeaksStep({ exp }: CvStepProps) {
                 ))}
               </select>
             </label>
+            )}
             <label className="row" style={{ gap: 4 }}>
               Art
               <select value={act.kind} onChange={(e) => setCv(exp, (x) => void (x.peaks.find((y) => y.id === act.id)!.kind = e.target.value as 'ox' | 'red'))}>
-                <option value="ox">Oxidation (Epa)</option>
-                <option value="red">Reduktion (Epc)</option>
+                <option value="ox">{dpv ? 'Oxidation (Maximum)' : 'Oxidation (Epa)'}</option>
+                <option value="red">{dpv ? 'Reduktion (Minimum)' : 'Reduktion (Epc)'}</option>
               </select>
             </label>
             <button
@@ -318,11 +338,35 @@ export function CvPeaksStep({ exp }: CvStepProps) {
             </button>
           </div>
         )}
-        <CoupleTable rows={rowsHere} cell={cell} uf={uf} unit={unit} refName={refName} showMeas={false} exp={exp} />
-        {!rowsHere.length && <p className="small muted">Noch keine Peaks in dieser Messung. Zusammengehörige Ox.- und Red.-Peaks werden automatisch zu einem Paar verbunden (E½, ΔEp).</p>}
+        {dpv ? (
+          <>
+            <PeakTable rows={prowsHere} active={active} setActive={setActive} uf={uf} unit={unit} showMeas={false} exp={exp} />
+            {!prowsHere.length && <p className="small muted">Noch keine Peaks in dieser Messung. In die Nähe eines Peaks klicken – das Programm springt zum Maximum bzw. Minimum.</p>}
+            <HalfCorr exp={exp} />
+          </>
+        ) : (
+          <>
+            <CoupleTable rows={rowsHere} cell={cell} uf={uf} unit={unit} refName={refName} showMeas={false} exp={exp} />
+            {!rowsHere.length && <p className="small muted">Noch keine Peaks in dieser Messung. Zusammengehörige Ox.- und Red.-Peaks werden automatisch zu einem Paar verbunden (E½, ΔEp).</p>}
+          </>
+        )}
       </Panel>
 
-      {rows.length > 0 && (
+      {dpv && prows.length > 0 && (
+        <Panel
+          title="Alle Peakpotentiale"
+          hint={refName}
+          right={
+            <button className="btn small" onClick={() => copyText(peakTsv(exp, prows, fc ? 'vs Fc/Fc+' : 'gemessen'), 'Tabelle')} title="für Excel/Origin (Tabulator getrennt)">
+              Tabelle kopieren
+            </button>
+          }
+        >
+          <PeakTable rows={prows} active={active} setActive={setActive} uf={uf} unit={unit} showMeas exp={exp} />
+        </Panel>
+      )}
+
+      {!dpv && rows.length > 0 && (
         <Panel
           title="Alle Redoxpotentiale"
           hint={refName}
@@ -388,5 +432,62 @@ function tsv(exp: CvExperiment, rows: CoupleRow[], refName: string): string {
   const f = (v: number | undefined, d = 4) => (v === undefined ? '' : v.toFixed(d))
   const head = ['Messung', 'Scan', 'Paar', `Epa / V (${refName})`, `Epc / V (${refName})`, `E1/2 / V (${refName})`, 'dEp / mV', 'ipa / A', 'ipc / A']
   const lines = rows.map((r) => [exp.measurements.find((m) => m.id === r.measId)?.label ?? '', r.scan, r.couple, f(r.Epa), f(r.Epc), f(r.half), r.dEp !== undefined ? Math.round(r.dEp * 1000) : '', r.ipa?.toExponential(4) ?? '', r.ipc?.toExponential(4) ?? ''].join('\t'))
+  return [head.join('\t'), ...lines].join('\n')
+}
+
+/** DPV: Umrechnung Peak → E½ ein/aus */
+function HalfCorr({ exp }: CvStepProps) {
+  const amp = exp.params.modAmpMV
+  return (
+    <div style={{ marginTop: 12 }}>
+      <label className="check" title="Ep = E½ − ΔE/2 (oxidativer Scan) bzw. E½ + ΔE/2 (reduktiver Scan); wichtig, wenn Fc und Verbindung in verschiedenen Richtungen gemessen wurden">
+        <input type="checkbox" checked={!!exp.params.halfCorr} disabled={!amp} onChange={(e) => setCv(exp, (x) => void (x.params.halfCorr = e.target.checked || undefined))} />
+        Peakpotentiale auf E½ umrechnen (oxidativ + ΔE/2, reduktiv − ΔE/2{amp ? `, ΔE = ${amp} mV` : ''}) – auch beim Ferrocen
+      </label>
+      {!amp && <p className="small muted">Dafür unter „Angaben“ die Modulation amplitude eintragen.</p>}
+    </div>
+  )
+}
+
+function PeakTable(props: { rows: PeakRow[]; active: string | null; setActive: (id: string | null) => void; uf: number; unit: string; showMeas: boolean; exp: CvExperiment }) {
+  const { rows, active, setActive, uf, unit, showMeas, exp } = props
+  if (!rows.length) return null
+  const half = !!(exp.params.halfCorr && exp.params.modAmpMV)
+  return (
+    <div className="tbl-wrap" style={{ marginTop: 10 }}>
+      <table className="tbl compact">
+        <thead>
+          <tr>
+            {showMeas && <th>Messung</th>}
+            <th className="num">Scan</th>
+            <th>Art</th>
+            <th className="num">{half ? 'E½ / V' : 'Ep / V'}</th>
+            <th className="num">ip / {unit}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              {showMeas && <td>{exp.measurements.find((m) => m.id === r.measId)?.label}</td>}
+              <td className="num">{r.scan}</td>
+              <td>{r.kind === 'ox' ? 'Oxidation' : 'Reduktion'}</td>
+              <td className="num">
+                <button className={`peak-cell ${r.id === active ? 'on' : ''}`} onClick={() => setActive(r.id === active ? null : r.id)} title="auswählen (verschieben, Art ändern, löschen)">
+                  <b>{fmtNum(r.E, 3)}</b>
+                </button>
+              </td>
+              <td className="num">{fmtNum(r.I * uf, 3)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function peakTsv(exp: CvExperiment, rows: PeakRow[], refName: string): string {
+  const sym = exp.params.halfCorr && exp.params.modAmpMV ? 'E1/2' : 'Ep'
+  const head = ['Messung', 'Scan', 'Art', `${sym} / V (${refName})`, 'ip / A']
+  const lines = rows.map((r) => [exp.measurements.find((m) => m.id === r.measId)?.label ?? '', r.scan, r.kind === 'ox' ? 'Oxidation' : 'Reduktion', r.E.toFixed(4), r.I.toExponential(4)].join('\t'))
   return [head.join('\t'), ...lines].join('\n')
 }

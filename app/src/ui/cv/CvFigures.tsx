@@ -1,7 +1,7 @@
 // CV-Abbildungen: Vorlagen, Editor mit Vorschau, Export (SVG/PNG in Druckgröße)
 import { useRef, useState } from 'react'
 import { isCv, type CvExperiment, type CvFigure, type CvTrace } from '../../model/types.ts'
-import { coupleRows, fcOf, fmtNum } from '../../model/cv.ts'
+import { coupleRows, fcOf, fmtNum, peakRows } from '../../model/cv.ts'
 import { newCvFigure } from '../../model/factory.ts'
 import { fullName, uid } from '../../model/util.ts'
 import { download, updateSettings, useApp } from '../../store.ts'
@@ -25,12 +25,22 @@ function cmSvg(svg: string): string {
   return svg.replace(/<svg[^>]*>/, (tag) => tag.replace(/ width="[^"]*"/, ` width="${+w.toFixed(3)}cm"`).replace(/ height="[^"]*"/, ` height="${+h.toFixed(3)}cm"`))
 }
 
+/** mögliche Linien aus den gepickten Peaks: CV = E½ der Paare, DPV = Peakpotentiale (Lage im Bild) */
+function markerChoices(exp: CvExperiment): { key: string; measId: string; scan: number; E: number; what: string; title: string }[] {
+  const ref = fcOf(exp)?.half ?? 0
+  if (exp.kind === 'dpv')
+    return peakRows(exp, ref).map((r) => ({ key: r.id, measId: r.measId, scan: r.scan, E: r.Eplot, what: 'Ep', title: `${r.kind === 'ox' ? 'Oxidation' : 'Reduktion'}` }))
+  return coupleRows(exp, ref)
+    .filter((r) => r.half !== undefined)
+    .map((r) => ({ key: `${r.measId}|${r.scan}|${r.couple}`, measId: r.measId, scan: r.scan, E: r.half!, what: 'E½', title: `Paar ${r.couple}` }))
+}
+
 export function CvFiguresStep({ exp }: CvStepProps) {
   const [sel, setSel] = useState<string | null>(null)
   const [presetMeas, setPresetMeas] = useState<string>('')
   const fig = exp.figures.find((f) => f.id === sel) ?? exp.figures[0]
   const meas = exp.measurements.find((m) => m.id === presetMeas) ?? exp.measurements[0]
-  const fc = fcOf(exp)
+  const dpv = exp.kind === 'dpv'
 
   const add = (kind: 'all' | 'one' | 'stack' | 'empty') => {
     const f = newCvFigure()
@@ -40,12 +50,12 @@ export function CvFiguresStep({ exp }: CvStepProps) {
       f.legend = meas.scans.length > 1 ? 'tc' : 'none'
     } else if (meas && kind === 'one') {
       const sc = meas.scans.some((s) => s.no === 2) ? 2 : meas.scans[0].no
-      f.title = `${meas.label} – ${sc}. Scan mit E½`
+      f.title = `${meas.label} – ${meas.scans.length > 1 ? `${sc}. Scan ` : ''}mit ${dpv ? 'Peak' : 'E½'}-Linien`
       f.traces = [{ measId: meas.id, scan: sc }]
       f.legend = 'none'
-      f.markers = coupleRows(exp, fc?.half ?? 0)
-        .filter((r) => r.measId === meas.id && r.scan === sc && r.half !== undefined)
-        .map((r) => ({ E: Math.round(r.half! * 100) / 100 }))
+      f.markers = markerChoices(exp)
+        .filter((r) => r.measId === meas.id && r.scan === sc)
+        .map((r) => ({ E: Math.round(r.E * 100) / 100 }))
     } else if (kind === 'stack') {
       f.title = 'Vergleich (gestapelt)'
       f.layout = 'stacked'
@@ -77,10 +87,10 @@ export function CvFiguresStep({ exp }: CvStepProps) {
             <button className="btn" onClick={() => add('all')} title="wie „1. Cycle, 2. Cycle, 3. Cycle“">
               Alle Scans
             </button>
-            <button className="btn" onClick={() => add('one')} title="ein Scan, gepunktete E½-Linien aus den gepickten Peaks, Pfeil für die Scanrichtung">
-              Ein Scan mit E½-Linien
+            <button className="btn" onClick={() => add('one')} title={`ein Scan, gepunktete ${dpv ? 'Linien an den gepickten Peaks' : 'E½-Linien aus den gepickten Peaks'}, Pfeil für die Scanrichtung`}>
+              {dpv ? 'Mit Peak-Linien' : 'Ein Scan mit E½-Linien'}
             </button>
-            <button className="btn" onClick={() => add('stack')} title="Messungen übereinander, jede mit eigenem Maßstab; Kurven anderer CV-Experimente lassen sich hinzufügen">
+            <button className="btn" onClick={() => add('stack')} title="Messungen übereinander, jede mit eigenem Maßstab; Kurven anderer CV-/DPV-Experimente lassen sich hinzufügen">
               Vergleich gestapelt
             </button>
             <button className="btn ghost" onClick={() => add('empty')}>
@@ -118,7 +128,8 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
   const res = renderCvPlot(eff, traces, widthCm, cvXLabel(anyFc))
   const size = svgSizeCm(res.svg)
   const fileBase = safeName(`${fullName(exp)}-${fig.title || 'CV'}`)
-  const rows = coupleRows(exp, fcOf(exp)?.half ?? 0).filter((r) => r.half !== undefined && fig.traces.some((t) => !t.expId && t.measId === r.measId))
+  const rows = markerChoices(exp).filter((r) => fig.traces.some((t) => !t.expId && t.measId === r.measId))
+  const dpv = exp.kind === 'dpv'
   const src = (t: CvTrace) => (t.expId ? others.find((e) => e.id === t.expId) : exp)
 
   return (
@@ -273,7 +284,7 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
           >
             + Kurve
           </button>
-          {others.some((o) => o.measurements.length) && <span className="small muted">Messungen anderer CV-Experimente: unter „Messung“ auswählen.</span>}
+          {others.some((o) => o.measurements.length) && <span className="small muted">Messungen anderer CV-/DPV-Experimente: unter „Messung“ auswählen.</span>}
         </div>
 
         <h3>Strom</h3>
@@ -361,7 +372,7 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
         </table>
         <p className="small muted">„vs.“ wird kursiv, „Fc⁺“ bzw. „Fc+“ hochgestellt gesetzt. Leere Felder = automatisch.</p>
 
-        <h3>E½-Linien</h3>
+        <h3>{dpv ? 'Linien (Peaks)' : 'E½-Linien'}</h3>
         {fig.markers.map((m, i) => (
           <div key={i} className="row" style={{ marginBottom: 4 }}>
             <Num value={m.E} onChange={(v) => upd((f) => void (v !== undefined && (f.markers[i].E = v)))} />
@@ -374,11 +385,11 @@ function FigureEditor({ exp, fig, onDeleted }: { exp: CvExperiment; fig: CvFigur
         ))}
         <div className="row small">
           {rows.map((r) => {
-            const E = Math.round(r.half! * 100) / 100
+            const E = Math.round(r.E * 100) / 100
             const has = fig.markers.some((m) => Math.abs(m.E - E) < 1e-6)
             return (
-              <button key={`${r.measId}|${r.scan}|${r.couple}`} className="btn small" disabled={has} title={`aus Peaks: ${exp.measurements.find((m) => m.id === r.measId)?.label}, Scan ${r.scan}, Paar ${r.couple}`} onClick={() => upd((f) => void f.markers.push({ E }))}>
-                + E½ {fmtNum(r.half!, 2)} V
+              <button key={r.key} className="btn small" disabled={has} title={`aus Peaks: ${exp.measurements.find((m) => m.id === r.measId)?.label}, Scan ${r.scan}, ${r.title}`} onClick={() => upd((f) => void f.markers.push({ E }))}>
+                + {r.what} {fmtNum(r.E, 2)} V
               </button>
             )
           })}

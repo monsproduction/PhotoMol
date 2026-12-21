@@ -426,7 +426,8 @@ export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: s
   const c = new Check()
   if (!isObj(raw)) return { errors: ['Experiment: kein Objekt'] }
   const e = structuredClone(raw) as Obj
-  const P = 'CV-Experiment'
+  const dpv = isObj(raw) && raw.kind === 'dpv'
+  const P = dpv ? 'DPV-Experiment' : 'CV-Experiment'
   c.str(e, 'id', P, true)
   c.str(e, 'prefix', P)
   c.str(e, 'name', P, true)
@@ -439,7 +440,8 @@ export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: s
   if (!isObj(e.params)) e.params = {}
   const p = e.params as Obj
   for (const k of ['solvent', 'electrolyte', 'compound', 'setup']) if (!isStr(p[k])) p[k] = ''
-  for (const k of ['electrolyteConcM', 'electrolyteMassMg', 'electrolyteMw', 'compoundConcMM', 'compoundMassMg', 'compoundMw', 'volumeMl', 'scanRate', 'stepMV']) optNumField(p, k)
+  if (p.halfCorr !== true) delete p.halfCorr
+  for (const k of ['electrolyteConcM', 'electrolyteMassMg', 'electrolyteMw', 'compoundConcMM', 'compoundMassMg', 'compoundMw', 'volumeMl', 'scanRate', 'stepMV', 'modAmpMV', 'modTimeS', 'intervalS']) optNumField(p, k)
 
   const meas = c.arr(e, 'measurements', P) ?? []
   meas.forEach((m, i) => {
@@ -451,6 +453,7 @@ export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: s
     if (!isStr(m.note)) m.note = ''
     optNumField(m, 'detectedScanRate')
     optNumField(m, 'detectedStepMV')
+    optNumField(m, 'detectedIntervalS')
     ;(c.arr(m, 'scans', pm) ?? []).forEach((s, j) => {
       const ps = `${pm}.scans[${j}]`
       if (!isObj(s)) return c.err(ps, 'kein Objekt')
@@ -486,14 +489,14 @@ export function checkCvExperiment(raw: unknown): { exp?: CvExperiment; errors: s
 
   e.figures = (Array.isArray(e.figures) ? e.figures : []).map(cleanCvFigure).filter(Boolean)
   if (e.acceptedFileNames !== undefined) e.acceptedFileNames = Array.isArray(e.acceptedFileNames) ? e.acceptedFileNames.filter(isStr) : undefined
-  e.kind = 'cv'
+  e.kind = dpv ? 'dpv' : 'cv'
   if (c.errors.length) return { errors: c.errors }
   return { exp: e as unknown as CvExperiment, errors: [] }
 }
 
 /** Experiment beliebigen Typs prüfen */
 export function checkAnyExperiment(raw: unknown, settings: Settings = defaultSettings()): { exp?: AnyExperiment; errors: string[] } {
-  if (isObj(raw) && raw.kind === 'cv') return checkCvExperiment(raw)
+  if (isObj(raw) && (raw.kind === 'cv' || raw.kind === 'dpv')) return checkCvExperiment(raw)
   if (isObj(raw) && raw.kind !== undefined && raw.kind !== 'photo') return { errors: [`Unbekannter Experimenttyp „${String(raw.kind).slice(0, 20)}“ (neuere PhotoMol-Version?)`] }
   return checkExperiment(raw, settings)
 }

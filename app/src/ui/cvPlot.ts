@@ -28,7 +28,7 @@ export interface ResolvedTrace {
 
 export const traceKey = (t: Pick<CvTrace, 'expId' | 'measId' | 'scan'>) => `${t.expId ?? ''}|${t.measId}|${t.scan}`
 
-/** Standardname einer Kurve: „2. Scan“, bei mehreren Messungen „ox – 2. Scan“, aus anderem Experiment mit dessen Namen */
+/** Standardname einer Kurve: „2. Scan“ (bei nur einem Scan der Name der Messung), bei mehreren Messungen „ox – 2. Scan“, aus anderem Experiment mit dessen Namen */
 export function defaultTraceName(fig: CvFigure, t: CvTrace, own: CvExperiment, all: AnyExperiment[]): string {
   const exp = t.expId ? all.find((e) => e.id === t.expId) : own
   const m = exp && isCv(exp) ? exp.measurements.find((x) => x.id === t.measId) : undefined
@@ -36,6 +36,8 @@ export function defaultTraceName(fig: CvFigure, t: CvTrace, own: CvExperiment, a
   const scan = `${t.scan}. Scan`
   if (!m) return scan
   if (t.expId && exp) return `${fullName(exp)} ${m.label}`
+  // nur ein Scan in der Messung (z. B. DPV): Name der Messung
+  if (m.scans.length === 1) return m.label
   return multiMeas ? `${m.label} – ${scan}` : scan
 }
 

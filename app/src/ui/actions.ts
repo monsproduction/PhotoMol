@@ -1,5 +1,5 @@
 import { DEMO_PIPETTES, DEMO_SUBSTANCES, demoExperiments } from '../model/demo.ts'
-import { demoCvExperiment } from '../model/cvDemo.ts'
+import { demoCvExperiment, demoDpvExperiment } from '../model/cvDemo.ts'
 import { newCvExperiment, newCvVersion, newExperiment, newVersion } from '../model/factory.ts'
 import { isCv, type AnyExperiment, type ExpKind } from '../model/types.ts'
 import { checkAnyExperiment, checkState, type StateCheck } from '../model/validate.ts'
@@ -14,7 +14,7 @@ export function loadDemo() {
     for (const sub of DEMO_SUBSTANCES) if (!s.settings.substances.some((x) => x.id === sub.id)) s.settings.substances.push(structuredClone(sub))
     for (const p of DEMO_PIPETTES) if (!s.settings.pipettes.some((x) => x.id === p.id)) s.settings.pipettes.push(structuredClone(p))
     const exps = demoExperiments(s.settings)
-    for (const e of [...exps, demoCvExperiment(s.settings.defaults.prefix)]) {
+    for (const e of [...exps, demoCvExperiment(s.settings.defaults.prefix), demoDpvExperiment(s.settings.defaults.prefix)]) {
       s.experiments = s.experiments.filter((x) => x.id !== e.id)
       s.experiments.push(e)
     }
@@ -45,7 +45,7 @@ export function removeDemo() {
 }
 
 export function createExperiment(kind: ExpKind = 'photo'): string {
-  const e = kind === 'cv' ? newCvExperiment(getState().settings) : newExperiment(getState().settings)
+  const e = kind === 'cv' || kind === 'dpv' ? newCvExperiment(getState().settings, undefined, kind) : newExperiment(getState().settings)
   update((s) => {
     s.experiments.push(e)
   })

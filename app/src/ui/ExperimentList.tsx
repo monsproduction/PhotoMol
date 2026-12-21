@@ -6,7 +6,7 @@ import { go } from '../App.tsx'
 import { confirmDelete, Panel, toast } from './common.tsx'
 import { createExperiment, createVersion, deleteExperiment, duplicateExperiment, experimentStatus, exportExperiment, importFile, loadDemo } from './actions.ts'
 
-const kindOf = (e: AnyExperiment): ExpKind => (isCv(e) ? 'cv' : 'photo')
+const kindOf = (e: AnyExperiment): ExpKind => (isCv(e) ? e.kind : 'photo')
 
 /** Kurzbeschreibung in der Liste: Küvetten bzw. Messungen */
 function sizeText(e: AnyExperiment): string {
@@ -82,9 +82,9 @@ export function ExperimentList() {
           <div className="empty">
             <h2>Noch keine Experimente</h2>
             <p>
-              Lege ein neues Experiment an (Photokatalyse oder CV) – oder lade die Demo-Daten zum Ausprobieren
+              Lege ein neues Experiment an (Photokatalyse, CV oder DPV) – oder lade die Demo-Daten zum Ausprobieren
               <br />
-              (Beispielstoffe, Pipetten, Photokatalyse V6/V7 und eine CV mit Ferrocen).
+              (Beispielstoffe, Pipetten, Photokatalyse V6/V7, eine CV und eine DPV mit Ferrocen).
             </p>
             <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
               <button className="btn" onClick={loadDemo}>

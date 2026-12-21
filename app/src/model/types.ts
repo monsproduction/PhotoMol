@@ -165,10 +165,11 @@ export interface Spectrum {
 }
 
 /** Experimenttypen. Photokatalyse hat kein Feld `kind` (ältere Dateien) oder `kind: 'photo'`. */
-export type ExpKind = 'photo' | 'cv'
+export type ExpKind = 'photo' | 'cv' | 'dpv'
 export const EXP_KINDS: { kind: ExpKind | 'uvvis' | 'fluo'; name: string; short: string; ready: boolean }[] = [
   { kind: 'photo', name: 'Photokatalyse', short: 'Photokat.', ready: true },
   { kind: 'cv', name: 'Cyclovoltammetrie (CV)', short: 'CV', ready: true },
+  { kind: 'dpv', name: 'Differenzpulsvoltammetrie (DPV)', short: 'DPV', ready: true },
   { kind: 'uvvis', name: 'UV-Vis', short: 'UV-Vis', ready: false },
   { kind: 'fluo', name: 'Fluoreszenz', short: 'Fluoreszenz', ready: false },
 ]
@@ -378,6 +379,12 @@ export interface CvParams {
   scanRate?: number
   /** Schrittweite / mV */
   stepMV?: number
+  /** nur DPV: Modulationsamplitude / mV, Modulationszeit / s, Intervallzeit / s */
+  modAmpMV?: number
+  modTimeS?: number
+  intervalS?: number
+  /** nur DPV: Peakpotentiale auf E½ umrechnen (oxidativ Ep + ΔE/2, reduktiv Ep − ΔE/2), auch beim Ferrocen */
+  halfCorr?: boolean
   /** Elektroden, Referenz, Gerät … (frei) */
   setup: string
 }
@@ -398,6 +405,8 @@ export interface CvMeasurement {
   /** aus der Datei erkannt: Vorschub / mV/s und Schrittweite / mV */
   detectedScanRate?: number
   detectedStepMV?: number
+  /** DPV: aus der Zeitspalte erkannte Intervallzeit / s */
+  detectedIntervalS?: number
   note: string
 }
 
@@ -480,8 +489,9 @@ export interface CvFigure {
   height?: number
 }
 
+/** Elektrochemie-Experiment: CV oder DPV (gleicher Aufbau; DPV hat andere Messparameter und einzelne Peaks statt Paaren) */
 export interface CvExperiment extends ExpBase {
-  kind: 'cv'
+  kind: 'cv' | 'dpv'
   params: CvParams
   measurements: CvMeasurement[]
   peaks: CvPeak[]
@@ -490,5 +500,7 @@ export interface CvExperiment extends ExpBase {
 }
 
 export type AnyExperiment = Experiment | CvExperiment
-export const isCv = (e: AnyExperiment): e is CvExperiment => e.kind === 'cv'
-export const isPhoto = (e: AnyExperiment): e is Experiment => e.kind !== 'cv'
+/** Elektrochemie (CV oder DPV) */
+export const isCv = (e: AnyExperiment): e is CvExperiment => e.kind === 'cv' || e.kind === 'dpv'
+export const isDpv = (e: AnyExperiment): e is CvExperiment => e.kind === 'dpv'
+export const isPhoto = (e: AnyExperiment): e is Experiment => !isCv(e)

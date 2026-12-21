@@ -17,6 +17,7 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
 2. V7 öffnen und die Schritte oben durchklicken.
 3. Messdaten: Dateien aus `Demo-Messdaten/` hineinziehen (oder „Demo: Messdaten simulieren“).
 4. CV: „AT-Demo-CV-V1“ (simulierte Daten) öffnen → Ferrocen picken → Peaks picken → Abbildungen.
+5. DPV: „AT-Demo-DPV-V1“ (simulierte Daten) genauso; auf „Peaks“ die E½-Umrechnung ein- und ausschalten.
 
 ## Experimenttypen
 - **Photokatalyse** – wie bisher.
@@ -25,6 +26,10 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
   Peaks picken (Klick in Peaknähe → Maximum/Minimum auf dem richtigen Ast, Paare → E½ vs. Fc/Fc⁺, Tabelle kopieren),
   Abbildungen (Maßstabsbalken oder y-Achse, E½-Linien, Pfeil, gestapelter Vergleich auch mit anderen CV-Experimenten, SVG/PNG).
   Eigene CV-Messdaten (`CV Messdaten/`) und Beispielabbildungen sind nicht im Repo.
+- **Differenzpulsvoltammetrie (DPV)** – Lösungsmittel, Leitsalz und Verbindung wie CV; statt Scan rate Step, Modulation amplitude,
+  Modulation time und Interval time (Step und Intervall werden aus der Datei erkannt). Import nimmt den Differenzstrom (NOVA „δ.Current“).
+  Ferrocen: ein Peak genügt. Peaks einzeln (Ep vs. Fc/Fc⁺, ip), optional auf E½ umgerechnet (oxidativ + ΔE/2, reduktiv − ΔE/2).
+  Eigene DPV-Messdaten (`DPV Messdaten/`) sind nicht im Repo.
 - UV-Vis und Fluoreszenz – folgen.
 
 ## Desktop-App (Testversion)

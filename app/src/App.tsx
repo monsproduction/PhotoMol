@@ -69,7 +69,7 @@ export function App() {
         {recent.length > 0 && <div className="sub">Zuletzt</div>}
         {recent.map((e) => (
           <button key={e.id} className={`exp-link ${exp?.id === e.id ? 'active' : ''}`} title={fullName(e)} onClick={() => go({ page: 'exp', id: e.id, step: '' })}>
-            {isCv(e) && <span className="kind-tag">CV</span>}
+            {isCv(e) && <span className="kind-tag">{e.kind.toUpperCase()}</span>}
             {fullName(e)}
           </button>
         ))}

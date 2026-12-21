@@ -145,3 +145,80 @@ export function demoCvExperiment(prefix = 'AT'): CvExperiment {
     figures: [],
   }
 }
+
+// ---------- DPV ----------
+
+export interface DpvSimOptions {
+  couples: SimCouple[]
+  /** Start- und Endpotential / V; End > Start = oxidativer Scan (Peaks nach oben), sonst reduktiv (nach unten) */
+  start: number
+  end: number
+  /** Schrittweite / V, Modulationsamplitude / V, Modulationszeit / s */
+  step?: number
+  amp?: number
+  modTime?: number
+  noise?: number
+}
+
+/**
+ * Erfundene DPV-Kurve: reversible Paare nach Parry/Osteryoung (Differenzstrom einer Stufe, kein Gedächtnis früherer
+ * Pulse) – Peak bei E½ − ΔE/2 (oxidativ) bzw. E½ + |ΔE|/2 (reduktiv), dazu schwacher Untergrund und Rauschen.
+ */
+export function simulateDpv(o: DpvSimOptions): CvScan {
+  const step = o.step ?? 0.005
+  const dE = (o.end >= o.start ? 1 : -1) * (o.amp ?? 0.025)
+  const tm = o.modTime ?? 0.05
+  const D = 1e-5
+  const A = 0.07
+  const K = 96485.33 * A * 1e-6 * Math.sqrt(D / (Math.PI * tm)) // pro mM
+  const sigma = Math.exp((F_RT * dE) / 2)
+  const n = Math.round(Math.abs(o.end - o.start) / step)
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1
+  const E: number[] = []
+  const I: number[] = []
+  for (let k = 0; k <= n; k++) {
+    const e = o.start + Math.sign(o.end - o.start) * k * step
+    let i = 0
+    for (const c of o.couples) {
+      const P = Math.exp(F_RT * (e + dE / 2 - c.E0))
+      i += -K * c.concMM * ((P * (1 - sigma * sigma)) / ((sigma + P) * (1 + sigma * P)))
+    }
+    i += Math.sign(dE) * 2e-7 + 1e-7 * e + (o.noise ?? 3e-8) * rnd()
+    E.push(roundE(e))
+    I.push(roundI(i))
+  }
+  return { no: 1, E, I }
+}
+
+/** Demo-DPV: Fc (oxidativ), Verbindung oxidativ und reduktiv – gleiche Paare wie die Demo-CV */
+export function demoDpvScans() {
+  return {
+    fc: simulateDpv({ couples: [{ E0: DEMO_FC_E0, concMM: 1 }], start: 0, end: 0.8 }),
+    ox: simulateDpv({ couples: [{ E0: DEMO_OX_E0, concMM: 1 }], start: 0, end: 1.8 }),
+    red: simulateDpv({ couples: [{ E0: DEMO_RED_E0, concMM: 1 }], start: 0, end: -1.6 }),
+  }
+}
+
+export function demoDpvExperiment(prefix = 'AT'): CvExperiment {
+  const { fc, ox, red } = demoDpvScans()
+  const now = new Date().toISOString()
+  const m = (id: string, file: string, label: string, scan: CvScan) => ({ id, file, label, scans: [scan], detectedStepMV: 5, detectedIntervalS: 0.5, note: '' })
+  return {
+    kind: 'dpv',
+    id: 'demo-dpv',
+    prefix,
+    name: 'Demo-DPV',
+    version: 1,
+    created: now,
+    updated: now,
+    question: 'Peakpotentiale der Demo-Verbindung gegen Fc/Fc⁺ (erfundene, simulierte Daten)',
+    notes: '',
+    results: '',
+    params: { solvent: 'MeCN', electrolyte: 'TBAPF6', electrolyteConcM: 0.1, electrolyteMw: 387.43, electrolyteMassMg: 193.7, compound: 'Demo-Verbindung', compoundConcMM: 1, compoundMw: 788.9, compoundMassMg: 3.9, volumeMl: 5, stepMV: 5, modAmpMV: 25, modTimeS: 0.05, intervalS: 0.5, setup: 'GC-Arbeitselektrode, Pt-Draht, Ag-Draht (Pseudoreferenz)' },
+    measurements: [m('demo-dpv-ox', 'AT-Demo-DPV-ox.txt', 'ox', ox), m('demo-dpv-red', 'AT-Demo-DPV-red.txt', 'red', red), m('demo-dpv-fc', 'AT-Demo-DPV-Fc.txt', 'Fc', fc)],
+    peaks: [],
+    ferrocene: {},
+    figures: [],
+  }
+}

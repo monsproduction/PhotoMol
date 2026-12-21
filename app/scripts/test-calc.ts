@@ -13,13 +13,13 @@ import { printSvg, renderPlot, svgSizeCm } from '../src/ui/plot.ts'
 import { groupItems, timeFigure } from '../src/ui/figures.ts'
 import { getPngDpi, setPngDpi } from '../src/model/png.ts'
 import { isPerkinElmerSp, parsePerkinElmerSp } from '../src/model/spfile.ts'
-import { existsSync, readFileSync } from 'node:fs'
-import { actualConcM, branches, coupleFor, coupleRows, fcHalf, fcOf, findPeak, fmtNum, labelFromFile, parseCvText, targetMassMg } from '../src/model/cv.ts'
-import { demoCvExperiment, demoCvScans, DEMO_FC_E0, DEMO_OX_E0, DEMO_RED_E0 } from '../src/model/cvDemo.ts'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { actualConcM, branches, coupleFor, coupleRows, fcHalf, fcOf, findPeak, fmtNum, labelFromFile, paramWarnings, parseCvText, peakRows, targetMassMg } from '../src/model/cv.ts'
+import { demoCvExperiment, demoCvScans, demoDpvExperiment, demoDpvScans, simulateDpv, DEMO_FC_E0, DEMO_OX_E0, DEMO_RED_E0 } from '../src/model/cvDemo.ts'
 import { newCvExperiment, newCvFigure, newCvVersion } from '../src/model/factory.ts'
 import { checkAnyExperiment, checkCvExperiment } from '../src/model/validate.ts'
 import { CV_PALETTE, cvXLabel, niceBar, renderCvPlot, resolveTraces } from '../src/ui/cvPlot.ts'
-import type { CvExperiment, CvScan } from '../src/model/types.ts'
+import { isCv, isDpv, isPhoto, type CvExperiment, type CvScan } from '../src/model/types.ts'
 import { uid } from '../src/model/util.ts'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -462,6 +462,86 @@ eq('kein Muster', parseFileName('notizen.txt'), null)
     const r = parseCvText(readFileSync(real, 'utf8'))
     eq('echte NOVA-Datei: 3 Scans à 2212 Punkte, 100 mV/s, 2.44 mV', [r.scans.length, r.scans.map((s) => s.E.length), Math.round(r.scanRate!), r.stepMV], [3, [2212, 2212, 2212], 100, 2.44])
   } else console.log('     (CV Messdaten/ fehlt – Test mit echten Dateien übersprungen)')
+}
+
+// ---------- 16. Differenzpulsvoltammetrie ----------
+{
+  console.log('\n16. DPV: Einlesen, Peaks, Ferrocen, E½-Umrechnung, Speichern')
+  const d = demoDpvScans()
+  // NOVA-artiger Export mit normalem und Differenzstrom: der Differenzstrom muss genommen werden
+  const lines = ['Potential applied (V);Time (s);WE(1).Current (A);WE(1).δ.Current (A);Index']
+  d.ox.E.forEach((e, i) => lines.push([e, (1 + 0.5 * i).toFixed(4), '1E-9', d.ox.I[i].toExponential(6).replace('e', 'E'), i + 1].map((v) => String(v).replace('.', ',')).join(';')))
+  const p = parseCvText(lines.join('\r\n'))
+  eq('DPV: Differenzstrom-Spalte, Step 5 mV, Intervall 0.5 s', [p.columns, p.scans.length, p.stepMV, p.intervalS, p.scans[0].I[200]], ['Potential applied (V) / WE(1).δ.Current (A)', 1, 5, 0.5, d.ox.I[200]])
+  eq('Name aus Datei (DPV)', labelFromFile('AT-110-DPV-red.txt'), 'red')
+
+  const e = demoDpvExperiment()
+  eq('Demo-DPV: Typ und Parameter', [e.kind, e.params.stepMV, e.params.modAmpMV, e.params.modTimeS, e.params.intervalS, isCv(e), isDpv(e), isPhoto(e)], ['dpv', 5, 25, 0.05, 0.5, true, true, false])
+  const meas = (id: string) => e.measurements.find((m) => m.id === id)!
+  const pickAt = (id: string, E: number) => {
+    const sc = meas(id).scans[0]
+    let n = 0
+    for (let i = 0; i < sc.E.length; i++) if (Math.abs(sc.E[i] - E) < Math.abs(sc.E[n] - E)) n = i
+    return findPeak(sc, n)
+  }
+  const fc = pickAt('demo-dpv-fc', 0.43)
+  eq('Fc (oxidativer Scan): Maximum', fc.kind, 'ox')
+  e.ferrocene = { measId: 'demo-dpv-fc', scan: 1, oxIdx: fc.idx }
+  near('E(Fc) aus einem Peak = E⁰ − ΔE/2 (±5 mV)', fcOf(e)!.half, DEMO_FC_E0 - 0.0125, 0.005 / 0.39)
+  eq('CV braucht weiterhin beide Peaks', fcHalf(e.ferrocene, e.measurements, false), null)
+  for (const [id, E] of [['demo-dpv-ox', DEMO_OX_E0 + 0.04], ['demo-dpv-red', DEMO_RED_E0 - 0.04]] as const) {
+    const r = pickAt(id, E)
+    e.peaks.push({ id: uid(), measId: id, scan: 1, idx: r.idx, kind: r.kind, couple: 1 })
+  }
+  let rows = peakRows(e, fcOf(e)!.half)
+  const by = (k: 'ox' | 'red') => rows.find((r) => r.kind === k)!
+  eq('Peaks: Art aus Scanrichtung (Messung ox → Max., Messung red → Min.)', rows.map((r) => [e.measurements.find((m) => m.id === r.measId)!.label, r.kind]), [['ox', 'ox'], ['red', 'red']])
+  near('Ep ox vs. Fc: Versatz hebt sich auf (gleiche Richtung)', by('ox').E, DEMO_OX_E0 - DEMO_FC_E0, 0.006 / 0.95)
+  near('Ep red vs. Fc ohne Umrechnung: um ΔE (25 mV) daneben', by('red').E, DEMO_RED_E0 - DEMO_FC_E0 + 0.025, 0.006 / 1.475)
+  e.params.halfCorr = true
+  rows = peakRows(e, fcOf(e)!.half)
+  near('mit Umrechnung auf E½: Reduktion richtig', by('red').E, DEMO_RED_E0 - DEMO_FC_E0, 0.006 / 1.5)
+  near('mit Umrechnung auf E½: Oxidation richtig', by('ox').E, DEMO_OX_E0 - DEMO_FC_E0, 0.006 / 0.95)
+  near('mit Umrechnung: E(Fc) = E⁰', fcOf(e)!.half, DEMO_FC_E0, 0.005 / 0.4)
+  eq('Lage im Bild bleibt am Peak (Bild: Ep − E(Fc), Tabelle: E½ − E½(Fc))', [+(by('ox').Eplot - by('ox').E).toFixed(4), +(by('red').Eplot - by('red').E).toFixed(4)], [-0.0125, 0.0125])
+  // dicht liegende Peaks: Klick auf die kleinere Schulter darf nicht zum größeren Nachbarn springen
+  const two = simulateDpv({ couples: [{ E0: 0, concMM: 1 }, { E0: 0.11, concMM: 0.45 }], start: -0.4, end: 0.5 })
+  const near2 = (E: number) => two.E.reduce((b, x, i) => (Math.abs(x - E) < Math.abs(two.E[b] - E) ? i : b), 0)
+  const shoulder = [-0.02, 0, 0.02, 0.04].map((d) => two.E[findPeak(two, near2(0.11 - 0.0125 + d)).idx])
+  // Soll: tatsächliches lokales Maximum der Schulter (durch die Überlagerung etwas zum großen Peak hin verschoben)
+  let top = near2(0.06)
+  for (let i = near2(0.06); i <= near2(0.12); i++) if (two.I[i] > two.I[top]) top = i
+  eq('Schulter 110 mV neben größerem Peak wird getroffen (Klicks −20 … +40 mV)', shoulder.every((x) => Math.abs(x - two.E[top]) <= 0.0055), true)
+  eq('großer Peak daneben weiterhin getroffen', Math.abs(two.E[findPeak(two, near2(0.02)).idx] + 0.0125) <= 0.006, true)
+  eq('Hinweis: Modulationszeit ≥ Intervallzeit', paramWarnings({ ...e.params, modTimeS: 0.6 }, [], true).length, 1)
+
+  const s16 = defaultSettings()
+  const st = checkState(JSON.parse(JSON.stringify({ settings: s16, experiments: [e, newCvExperiment(s16, undefined, 'dpv')], comparisons: [] })))
+  const back = st.state.experiments[0] as CvExperiment
+  const fresh = st.state.experiments[1] as CvExperiment
+  eq('Speichern/Laden: DPV bleibt DPV, Parameter und Peaks erhalten', [st.broken.length, back.kind, back.params.modAmpMV, back.params.modTimeS, back.params.intervalS, back.params.halfCorr, back.peaks.length, back.measurements[0].detectedIntervalS], [0, 'dpv', 25, 0.05, 0.5, true, 2, 0.5])
+  eq('neues DPV-Experiment: Name, kein Vorschub', [fresh.kind, fresh.name, fresh.params.scanRate], ['dpv', 'Neue-DPV', undefined])
+  eq('neue Version eines DPV bleibt DPV', newCvVersion(e, [e]).kind, 'dpv')
+  const fig = newCvFigure('DPV')
+  fig.traces = e.measurements.map((m) => ({ measId: m.id, scan: 1 }))
+  const tr = resolveTraces(fig, e, [e])
+  eq('Abbildung: Legende = Name der Messung', tr.map((t) => t.name), ['ox', 'red', 'Fc'])
+  eq('Abbildung gestapelt ohne NaN', renderCvPlot({ ...fig, layout: 'stacked', ownScale: true }, tr, 8.5, cvXLabel(true)).svg.includes('NaN'), false)
+
+  // echte DPV-Dateien (nicht im Repo) – nur, wenn vorhanden: jede Datei muss sich einlesen lassen
+  const dir = new URL('../../DPV Messdaten/', import.meta.url)
+  const files = existsSync(dir) ? readdirSync(dir).filter((f) => /\.(txt|csv|dat|tsv)$/i.test(f)) : []
+  if (files.length) {
+    const res = files.map((f) => {
+      try {
+        const r = parseCvText(readFileSync(new URL(encodeURIComponent(f), dir), 'utf8'))
+        return r.scans.length > 0 && r.scans[0].E.length > 10
+      } catch {
+        return false
+      }
+    })
+    eq(`echte DPV-Dateien (${files.length}) lassen sich einlesen`, res.every(Boolean), true)
+  } else console.log('     (DPV Messdaten/ fehlt oder ist leer – Test mit echten Dateien übersprungen)')
 }
 
 console.log(`\n${n - fails}/${n} Prüfungen bestanden`)
