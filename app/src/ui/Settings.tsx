@@ -1,4 +1,5 @@
 import { chooseDataDir, desk, isDesktop, useDesktopStatus } from '../desktopStore.ts'
+import { UpdatesPanel } from './Updates.tsx'
 import { useState } from 'react'
 import { ROLE_NAMES, ROLES, type Pipette, type PublicationMeta, type Role, type Substance } from '../model/types.ts'
 import { DEFAULT_TEMPLATE } from '../model/factory.ts'
@@ -358,6 +359,7 @@ function DataTab() {
           </div>
         </Panel>
       )}
+      {isDesktop && <UpdatesPanel />}
       <Panel title="Demo-Daten" hint="Beispielstoffe, Pipetten, ein gemessenes (V6) und ein geplantes Experiment (V7), ein Vergleich">
         <div className="row">
           <button className="btn" onClick={() => (loadDemo(), toast('Demo-Daten geladen'))}>

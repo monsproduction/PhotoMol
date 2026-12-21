@@ -1,10 +1,12 @@
 // PhotoMol als Desktop-App (Electron). Die Oberfläche ist dieselbe wie im Browser (dist/), gespeichert wird aber
-// in einem Datenordner (electron/storage.mjs) statt im Browser-Speicher, und Chemotion ist angebunden (electron/chemotion.mjs).
+// in einem Datenordner (electron/storage.mjs) statt im Browser-Speicher, Chemotion ist angebunden (electron/chemotion.mjs),
+// und einmal am Tag wird nach Updates gesucht (electron/updater.mjs).
 import { app, BrowserWindow, Menu, shell } from 'electron'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setupChemotion } from './chemotion.mjs'
 import { setupStorage } from './storage.mjs'
+import { setupUpdater } from './updater.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 if (process.env.PHOTOMOL_USERDATA) app.setPath('userData', path.resolve(process.env.PHOTOMOL_USERDATA))
@@ -101,5 +103,6 @@ app.whenReady().then(() => {
   setupChemotion()
   menu()
   createWindow()
+  setupUpdater(() => win)
 })
 app.on('window-all-closed', () => app.quit())

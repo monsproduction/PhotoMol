@@ -30,7 +30,12 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
 ## Desktop-App (Testversion)
 - `npm --prefix app run app` – startet die Desktop-App auf dem Mac
 - `npm --prefix app run app:test` – Prüfreihen: Ordner-Speicherung, Chemotion (nachgebauter Server), ganze App
-- `npm --prefix app run app:build:win` – baut `app/release/PhotoMol-Test-Setup-<version>.exe`
+- `npm --prefix app run app:build:win` – baut `app/release/PhotoMol-Test-Setup-<version>.exe` (dazu `latest.yml` und `.blockmap`)
+- **Updates:** Die installierte Windows-App sucht einmal am Tag unter den GitHub-Releases nach einer neueren Version
+  (abschaltbar unter Einstellungen → Updates), lädt sie im Hintergrund und installiert sie beim Beenden.
+  Gesendet wird nur die Abfrage. Dafür müssen an jedem Release **drei Dateien** hängen:
+  `PhotoMol-Test-Setup-<version>.exe`, `PhotoMol-Test-Setup-<version>.exe.blockmap` und `latest.yml`
+  (Version in `app/package.json` vorher erhöhen). Ab 0.2.1; ältere Versionen einmal von Hand aktualisieren.
 
 ## Für Entwickler
 - `app/src/model/` – Rechnungen ohne Oberfläche (später auch in der Desktop-App)
@@ -41,7 +46,7 @@ Doppelklick auf `Starten.command` (öffnet http://localhost:5190). Beim ersten S
 - [ ] UV-Vis- und Fluoreszenz-Experimente (Gerüst wie CV: eigener Typ in `types.ts`, Prüfung in `validate.ts`, Seiten unter `app/src/ui/`)
 - [ ] CV: Basislinie für Peakströme (ipc/ipa derzeit ohne Korrektur), CV-Experimente in „Vergleiche“, Desktop-App mit CV-Daten testen
 - [ ] **Export als Origin-Datei** (.opju) – bis dahin: „Alle Daten“ → CSV oder Kopieren und in Origin einfügen
-- [~] Desktop-App (Electron): Testversion 0.1.0 für Windows (`app/release/`, Checkliste `WINDOWS-TEST-v1.md`) – Datenordner mit einem Ordner pro Experiment, Nextcloud-sicher, Chemotion-Upload. Offen: Original-.sp-Dateien in den Experiment-Ordner, Programmsymbol, Mac-Version, Updates
+- [~] Desktop-App (Electron): Testversion 0.1.0 für Windows (`app/release/`, Checkliste `WINDOWS-TEST-v1.md`) – Datenordner mit einem Ordner pro Experiment, Nextcloud-sicher, Chemotion-Upload. Offen: Original-.sp-Dateien in den Experiment-Ordner, Programmsymbol, Mac-Version (tägliche Updates unter Windows ab 0.2.1)
 - [x] Binäre .sp-Dateien (PerkinElmer LS55) direkt einlesen – geprüft mit `Real-Data/` (V3, 28 Dateien) gegen `sp_converter.py` und die Referenz-CSV
 - [ ] Restliche Python-Skripte (Mittelwert, Plots) gegen PhotoMol prüfen – Kalibrierung und Intensität bei 457 nm stimmen bereits mit `ton_berechnen-v2.py` überein
 - [ ] PDF-Export der Abbildungen

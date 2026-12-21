@@ -10,6 +10,7 @@ import { SettingsPage } from './ui/Settings.tsx'
 import { ErrorBoundary } from './ui/ErrorBoundary.tsx'
 import { LoadProblemBanner } from './ui/LoadProblemBanner.tsx'
 import { DesktopBanner } from './ui/DesktopBanner.tsx'
+import { UpdateBanner } from './ui/Updates.tsx'
 import { isDesktop } from './desktopStore.ts'
 
 /** step: Schritt der Experimentseite (Photokatalyse: StepId, CV: siehe CvView); leer = erster Schritt */
@@ -75,12 +76,13 @@ export function App() {
         <div className="foot">
           {isDesktop ? 'Testversion – Daten im gewählten Datenordner.' : 'Prototyp – Daten liegen nur in diesem Browser.'}
           <br />
-          {isDesktop ? 'Keine KI. Gesendet wird nur, was du an Chemotion schickst.' : 'Keine KI, nichts wird gesendet.'}
+          {isDesktop ? 'Keine KI. Gesendet wird nur, was du an Chemotion schickst, und die tägliche Update-Abfrage.' : 'Keine KI, nichts wird gesendet.'}
         </div>
       </nav>
       <main className="main">
         <LoadProblemBanner />
         {isDesktop && <DesktopBanner />}
+        {isDesktop && <UpdateBanner />}
         {saveError && <div className="msg err">{saveError}</div>}
         {/* key: beim Seitenwechsel startet das Auffangnetz neu */}
         <ErrorBoundary key={routeHash(route)}>

@@ -46,7 +46,26 @@ interface DesktopApi {
     sendPlan(payload: unknown): Promise<Res<{ id: number; url: string; collection: string; images: number }>>
     open(url: string): Promise<Res<boolean>>
   }
+  updater?: {
+    state(): Promise<UpdateState>
+    check(): Promise<UpdateState>
+    setEnabled(on: boolean): Promise<UpdateState>
+    install(): Promise<boolean>
+    onChange(cb: (s: UpdateState) => void): () => void
+  }
   onFocus(cb: () => void): () => void
+}
+/** Zustand der Update-Prüfung (electron/updater.mjs) */
+export interface UpdateState {
+  supported: boolean
+  enabled: boolean
+  version: string
+  lastCheck: number | null
+  checking: boolean
+  available: string | null
+  downloaded: string | null
+  progress: number | null
+  error: string
 }
 export interface ChemotionState {
   server: string

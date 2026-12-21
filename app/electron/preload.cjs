@@ -28,6 +28,18 @@ contextBridge.exposeInMainWorld('photomol', {
     sendPlan: (payload) => call('photomol:chemotion-send-plan', payload),
     open: (url) => call('photomol:chemotion-open', url),
   },
+  // Updates (electron/updater.mjs): Zustand, jetzt prüfen, an/aus, installieren
+  updater: {
+    state: () => call('photomol:update-state'),
+    check: () => call('photomol:update-check'),
+    setEnabled: (on) => call('photomol:update-enable', !!on),
+    install: () => call('photomol:update-install'),
+    onChange: (cb) => {
+      const h = (_e, st) => cb(st)
+      ipcRenderer.on('photomol:update', h)
+      return () => ipcRenderer.removeListener('photomol:update', h)
+    },
+  },
   onFocus: (cb) => {
     const h = () => cb()
     ipcRenderer.on('photomol:focus', h)

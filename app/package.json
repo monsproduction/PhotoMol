@@ -1,7 +1,7 @@
 {
   "name": "photomol",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -38,6 +38,7 @@
       "electron/preload.cjs",
       "electron/storage.mjs",
       "electron/chemotion.mjs",
+      "electron/updater.mjs",
       "package.json"
     ],
     "asar": true,
@@ -60,6 +61,16 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "PhotoMol"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "monsproduction",
+        "repo": "PhotoMol"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
